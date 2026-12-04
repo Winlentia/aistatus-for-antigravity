@@ -575,11 +575,16 @@ describe('scripts/build-and-install.sh', () => {
       dirPrefix: 'aistatus build test ',
       includeCode: true,
     });
+    const nodeDir = path.dirname(process.execPath);
+    const restrictedPath = `${ws.binDir}:${nodeDir}:/usr/bin:/bin`;
 
     const result = spawnSync(ws.scriptPath, ['--no-bump'], {
       cwd: os.tmpdir(),
       encoding: 'utf8',
-      env: isolatedEnv(ws.binDir),
+      env: isolatedEnv(ws.binDir, {
+        PATH: restrictedPath,
+        VSCODE_CLI: '',
+      }),
     });
 
     expect(result.status).toBe(0);

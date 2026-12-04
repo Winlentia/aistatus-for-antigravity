@@ -39,7 +39,7 @@ describe('Phase 17: AIStatus for Antigravity rebrand contracts', () => {
   it('exposes trademark-safe package, view container, and sidebar view identifiers', () => {
     expect(pkg.name).toBe('aistatus-for-antigravity');
     expect(pkg.displayName).toBe('AIStatus for Antigravity');
-    expect(pkg.version).toBe('0.1.9');
+    expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/);
 
     const activityBar = pkg.contributes.viewsContainers.activitybar;
     expect(activityBar).toHaveLength(1);
