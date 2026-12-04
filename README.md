@@ -1,6 +1,8 @@
 # AIStatus for Antigravity
 
-Compact dark-mode sidebar companion for Antigravity quota limits, active chat context, live activity & thinks, sound/desktop alerts, and an active-project Markdown previewer.
+Compact dark-mode sidebar companion for Antigravity quota limits, active chat context, live activity & thinks, sound/desktop alerts, customizable Status Bar, and an active-project Markdown previewer.
+
+**Open VSX Registry:** [https://open-vsx.org/extension/winlentia/aistatus-for-antigravity](https://open-vsx.org/extension/winlentia/aistatus-for-antigravity)
 
 ---
 
@@ -97,6 +99,8 @@ Keep live Antigravity telemetry visible at a glance in a single unified right-ha
 
 ### Install from Open VSX / Antigravity IDE
 
+Available on the Open VSX Registry: **[open-vsx.org/extension/winlentia/aistatus-for-antigravity](https://open-vsx.org/extension/winlentia/aistatus-for-antigravity)**
+
 1. Open the **Extensions** view (`Cmd+Shift+X` / `Ctrl+Shift+X`) in Antigravity IDE.
 2. Search for **`AIStatus for Antigravity`** or extension ID **`winlentia.aistatus-for-antigravity`**.
 3. Click **Install**.
@@ -111,10 +115,10 @@ Keep live Antigravity telemetry visible at a glance in a single unified right-ha
 
 ```bash
 # Visual Studio Code
-code --install-extension aistatus-for-antigravity-0.1.9.vsix
+code --install-extension aistatus-for-antigravity-0.1.12.vsix
 
 # Antigravity IDE
-antigravity --install-extension aistatus-for-antigravity-0.1.9.vsix
+antigravity --install-extension aistatus-for-antigravity-0.1.12.vsix
 ```
 
 > **Upgrading from `antigravity-helper`?**  
