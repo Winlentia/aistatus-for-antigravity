@@ -13,17 +13,17 @@ Monitor **Daily & Weekly** `Gemini` / `Claude` quota limits with reset countdown
 <table>
   <tr>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-overview.png" alt="AIStatus main sidebar dashboard overview" width="320" /><br />
+      <img src="media/screenshots/dashboard-overview.jpg" alt="AIStatus main sidebar dashboard overview" width="320" /><br />
       <sub><strong>Dashboard Overview</strong> — Quota limits, active chat context meter, file-read activity stream, and pinned Markdown previewer.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-live-activity.png" alt="AIStatus live activity and thinks updates" width="320" /><br />
+      <img src="media/screenshots/dashboard-live-activity.jpg" alt="AIStatus live activity and thinks updates" width="320" /><br />
       <sub><strong>Live Activity &amp; Context Updates</strong> — Real-time thinking steps, command execution logs, and updating context window usage.</sub>
     </td>
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-subagents.png" alt="AIStatus active subagents dropdown" width="320" /><br />
+      <img src="media/screenshots/dashboard-subagents.jpg" alt="AIStatus active subagents dropdown" width="320" /><br />
       <sub><strong>Active Subagents Tracking</strong> — Auto-expanded <code>SUBAGENTS</code> dropdown showing 3 concurrent subagents with model pills and live thinking status alongside the root chat feed.</sub>
     </td>
     <td align="center" valign="top">
