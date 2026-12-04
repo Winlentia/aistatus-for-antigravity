@@ -26,6 +26,9 @@ const vscodeState = vi.hoisted(() => {
 
 vi.mock('vscode', () => ({
   RelativePattern: vscodeState.MockRelativePattern,
+  Uri: {
+    file: (fsPath: string) => ({ fsPath }),
+  },
   workspace: {
     get workspaceFolders() {
       return vscodeState.workspaceFolders;
@@ -109,6 +112,32 @@ describe('parseGitHeadContent', () => {
     expect(parseGitHeadContent('ref: refs/heads/   ')).toBeNull();
     expect(parseGitHeadContent('not-a-valid-sha')).toBeNull();
     expect(parseGitHeadContent('abc123')).toBeNull();
+    expect(parseGitHeadContent('a'.repeat(65))).toBeNull();
+  });
+
+  it('parses only the first line of multi-line HEAD content and strips control chars', () => {
+    expect(
+      parseGitHeadContent(
+        'ref: refs/heads/feat/safe\u0007\n[Click here](command:workbench.action.terminal.new)\n',
+      ),
+    ).toBe('feat/safe');
+    expect(
+      parseGitHeadContent(
+        'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678\r\n[evil](https://evil.example)',
+      ),
+    ).toBe('a1b2c3d');
+
+    const longBranch = 'b'.repeat(200);
+    expect(parseGitHeadContent(`ref: refs/heads/${longBranch}`)).toBe(
+      'b'.repeat(128),
+    );
+  });
+
+  it('supports 64-character SHA-256 detached HEAD commits', () => {
+    const sha256 =
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    expect(sha256).toHaveLength(64);
+    expect(parseGitHeadContent(`${sha256}\n`)).toBe('0123456');
   });
 });
 
@@ -195,6 +224,47 @@ describe('resolveGitBranchForFolder', () => {
       'utf8',
     );
     expect(await resolveGitBranchForFolder(plainDir)).toBeNull();
+  });
+
+  it('rejects UNC, network, and NUL-byte gitdir pointer files', async () => {
+    const uncBackslashDir = await makeTempDir();
+    await fs.writeFile(
+      path.join(uncBackslashDir, '.git'),
+      'gitdir: \\\\attacker.example\\share\n',
+      'utf8',
+    );
+    expect(await resolveGitBranchForFolder(uncBackslashDir)).toBeNull();
+
+    const uncForwardDir = await makeTempDir();
+    await fs.writeFile(
+      path.join(uncForwardDir, '.git'),
+      'gitdir: //attacker/share\n',
+      'utf8',
+    );
+    expect(await resolveGitBranchForFolder(uncForwardDir)).toBeNull();
+
+    const nulByteDir = await makeTempDir();
+    await fs.writeFile(
+      path.join(nulByteDir, '.git'),
+      'gitdir: /tmp/repo\0evil\n',
+      'utf8',
+    );
+    expect(await resolveGitBranchForFolder(nulByteDir)).toBeNull();
+  });
+
+  it('walks up from a nested monorepo subdirectory to resolve parent .git/HEAD', async () => {
+    const repoDir = await makeTempDir();
+    await fs.mkdir(path.join(repoDir, '.git'), { recursive: true });
+    await fs.writeFile(
+      path.join(repoDir, '.git', 'HEAD'),
+      'ref: refs/heads/monorepo-main\n',
+      'utf8',
+    );
+
+    const nestedAppDir = path.join(repoDir, 'packages', 'app');
+    await fs.mkdir(nestedAppDir, { recursive: true });
+
+    expect(await resolveGitBranchForFolder(nestedAppDir)).toBe('monorepo-main');
   });
 });
 
@@ -393,5 +463,125 @@ describe('WorkspaceInfoResolver', () => {
 
     expect(await resolver.refresh()).toBeNull();
     expect(emissions).toHaveLength(2);
+  });
+
+  it('subscribes to api.onDidOpenRepository and refreshes when a repository opens later', async () => {
+    const repoDir = await makeTempDir();
+    vscodeState.workspaceFolders = [
+      { name: 'delayed-repo', uri: { fsPath: repoDir } },
+    ];
+
+    const repositories: Array<{
+      rootUri: { fsPath: string };
+      state: {
+        HEAD: { name?: string; commit?: string };
+        onDidChange: (cb: () => void) => { dispose: () => void };
+      };
+    }> = [];
+    let openRepoListener: ((repo: unknown) => void) | undefined;
+    const openSubDispose = vi.fn();
+    const closeSubDispose = vi.fn();
+
+    const api = {
+      repositories,
+      onDidOpenRepository: vi.fn((cb: (repo: unknown) => void) => {
+        openRepoListener = cb;
+        return { dispose: openSubDispose };
+      }),
+      onDidCloseRepository: vi.fn(() => ({ dispose: closeSubDispose })),
+    };
+
+    vscodeState.getExtension.mockReturnValue({
+      isActive: true,
+      exports: {
+        getAPI: vi.fn(() => api),
+      },
+    });
+
+    const emissions: Array<StatusBarWorkspaceInfo | null> = [];
+    const resolver = new WorkspaceInfoResolver({
+      onChange: (info) => emissions.push(info),
+    });
+
+    await resolver.refresh();
+    expect(emissions).toEqual([{ folderName: 'delayed-repo', branch: null }]);
+    expect(api.onDidOpenRepository).toHaveBeenCalledTimes(1);
+    expect(api.onDidCloseRepository).toHaveBeenCalledTimes(1);
+
+    // Repeating refresh should not duplicate API subscriptions
+    await resolver.refresh();
+    expect(api.onDidOpenRepository).toHaveBeenCalledTimes(1);
+    expect(api.onDidCloseRepository).toHaveBeenCalledTimes(1);
+
+    const openedRepo = {
+      rootUri: { fsPath: repoDir },
+      state: {
+        HEAD: { name: 'opened-later', commit: '1122334455667788' },
+        onDidChange: vi.fn(() => ({ dispose: vi.fn() })),
+      },
+    };
+    repositories.push(openedRepo);
+    openRepoListener?.(openedRepo);
+
+    await vi.waitFor(() => {
+      expect(emissions).toHaveLength(2);
+    });
+    expect(emissions[1]).toEqual({
+      folderName: 'delayed-repo',
+      branch: 'opened-later',
+    });
+
+    resolver.dispose();
+    expect(openSubDispose).toHaveBeenCalledTimes(1);
+    expect(closeSubDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('watches parent monorepo .git/HEAD when workspace folder is a nested subdirectory', async () => {
+    const repoDir = await makeTempDir();
+    const dotGitDir = path.join(repoDir, '.git');
+    await fs.mkdir(dotGitDir, { recursive: true });
+    await fs.writeFile(
+      path.join(dotGitDir, 'HEAD'),
+      'ref: refs/heads/root-branch\n',
+      'utf8',
+    );
+
+    const nestedAppDir = path.join(repoDir, 'packages', 'app');
+    await fs.mkdir(nestedAppDir, { recursive: true });
+
+    vscodeState.workspaceFolders = [
+      { name: 'app', uri: { fsPath: nestedAppDir } },
+    ];
+
+    const emissions: Array<StatusBarWorkspaceInfo | null> = [];
+    const resolver = new WorkspaceInfoResolver({
+      onChange: (info) => emissions.push(info),
+    });
+
+    await resolver.refresh();
+    expect(emissions).toEqual([{ folderName: 'app', branch: 'root-branch' }]);
+    expect(createdWatchers).toHaveLength(1);
+    expect(createdWatchers[0].pattern).toEqual({
+      base: { fsPath: dotGitDir },
+      pattern: 'HEAD',
+    });
+
+    await fs.writeFile(
+      path.join(dotGitDir, 'HEAD'),
+      'ref: refs/heads/updated-root\n',
+      'utf8',
+    );
+    createdWatchers[0].fireChange();
+
+    await vi.waitFor(() => {
+      expect(emissions).toHaveLength(2);
+    });
+    expect(emissions[1]).toEqual({
+      folderName: 'app',
+      branch: 'updated-root',
+    });
+
+    resolver.dispose();
+    expect(createdWatchers[0].dispose).toHaveBeenCalledTimes(1);
   });
 });

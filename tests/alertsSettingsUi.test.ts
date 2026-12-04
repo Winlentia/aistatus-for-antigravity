@@ -47,6 +47,13 @@ const settingsHookRuntime = vi.hoisted(() => {
       idCounter = 0;
     },
     endSession() {
+      for (const cells of store.values()) {
+        for (const cell of cells) {
+          if (typeof cell.cleanup === 'function') {
+            cell.cleanup();
+          }
+        }
+      }
       store.clear();
       active = false;
     },
@@ -73,7 +80,29 @@ const settingsHookRuntime = vi.hoisted(() => {
       };
       return [cell.state as S, setState];
     },
-    useEffect(): void {},
+    useEffect(effect: () => void | (() => void), deps?: readonly unknown[]): void {
+      const cell = nextCell();
+      const prevDeps = cell.effectDeps;
+      const changed =
+        prevDeps === undefined ||
+        deps === undefined ||
+        deps.length !== prevDeps.length ||
+        deps.some((dep, idx) => !Object.is(dep, prevDeps[idx]));
+      if (changed) {
+        if (typeof cell.cleanup === 'function') {
+          cell.cleanup();
+        }
+        cell.effectDeps = deps;
+        cell.cleanup = effect();
+      }
+    },
+    useRef<T>(initialValue: T): { current: T } {
+      const cell = nextCell();
+      if (!('state' in cell)) {
+        cell.state = { current: initialValue };
+      }
+      return cell.state as { current: T };
+    },
     useId(): string {
       const cell = nextCell();
       if (!cell.id) {
@@ -95,8 +124,12 @@ vi.mock('react', async (importOriginal) => {
         : actual.useState(initial)) as typeof actual.useState,
     useEffect: ((effect: () => void | (() => void), deps?: readonly unknown[]) =>
       settingsHookRuntime.isActive()
-        ? settingsHookRuntime.useEffect()
+        ? settingsHookRuntime.useEffect(effect, deps)
         : actual.useEffect(effect, deps)) as typeof actual.useEffect,
+    useRef: ((initialValue: unknown) =>
+      settingsHookRuntime.isActive()
+        ? settingsHookRuntime.useRef(initialValue)
+        : actual.useRef(initialValue)) as typeof actual.useRef,
     useId: (() =>
       settingsHookRuntime.isActive()
         ? settingsHookRuntime.useId()
@@ -241,6 +274,33 @@ function findSwitch(
       el.props.role === 'switch' &&
       el.props['aria-label'] === ariaLabel,
   );
+}
+
+function findButton(
+  node: React.ReactNode,
+  ariaLabel: string,
+): React.ReactElement<Record<string, unknown>> | null {
+  return findElement(
+    node,
+    (el) => el.type === 'button' && el.props['aria-label'] === ariaLabel,
+  );
+}
+
+function extractText(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') {
+    return '';
+  }
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractText).join('');
+  }
+  if (React.isValidElement(node)) {
+    const el = node as React.ReactElement<{ children?: React.ReactNode }>;
+    return extractText(el.props.children);
+  }
+  return '';
 }
 
 beforeEach(() => {
@@ -805,7 +865,7 @@ describe('SettingsView', () => {
     );
   });
 
-  it('renders STATUS BAR section with all 5 toggles, descriptions, and checked states', () => {
+  it('renders STATUS BAR section with all 5 toggles, descriptions, checked states, and disabled Save footer', () => {
     const defaultHtml = renderSettingsView();
 
     expect(defaultHtml).toContain('id="settings-status-bar"');
@@ -845,6 +905,22 @@ describe('SettingsView', () => {
       );
     }
 
+    expect(defaultHtml).toContain('Click Save to update status bar');
+    expect(defaultHtml).toContain('border-top:1px solid var(--color-divider-subtle)');
+    const saveButtonMatch = defaultHtml.match(
+      /<button[^>]*aria-label="Save status bar settings"[^>]*>Save<\/button>/,
+    );
+    expect(saveButtonMatch).not.toBeNull();
+    const saveButtonHtml = saveButtonMatch![0];
+    expect(saveButtonHtml).toContain('type="button"');
+    expect(saveButtonHtml).toContain('disabled=""');
+    expect(saveButtonHtml).toContain(
+      'background-color:var(--color-surface-container-high)',
+    );
+    expect(saveButtonHtml).toContain('color:var(--color-on-surface-variant)');
+    expect(saveButtonHtml).toContain('opacity:0.6');
+    expect(saveButtonHtml).toContain('cursor:not-allowed');
+
     const customizedHtml = renderSettingsView({
       statusBarShowConnection: false,
       statusBarShowActivity: true,
@@ -870,61 +946,167 @@ describe('SettingsView', () => {
     );
   });
 
-  it('calls onUpdateSettings with the corresponding statusBarShow* key when toggled in SettingsView', () => {
+  it('stages STATUS BAR toggles in local draft state without calling onUpdateSettings and dispatches a single batched update on Save', () => {
+    vi.useFakeTimers();
     const onUpdateSettings = vi.fn();
     settingsHookRuntime.beginSession();
     try {
-      const tree = expandNode(
-        React.createElement(SettingsView, {
-          settings: createDefaultAlertSettings({
-            statusBarShowConnection: true,
-            statusBarShowActivity: false,
-            statusBarShowContext: true,
-            statusBarShowQuota: false,
-            statusBarShowWorkspace: true,
+      const initialSettings = createDefaultAlertSettings({
+        statusBarShowConnection: true,
+        statusBarShowActivity: false,
+        statusBarShowContext: true,
+        statusBarShowQuota: false,
+        statusBarShowWorkspace: true,
+      });
+
+      const renderTree = (settings: AlertSettings) =>
+        expandNode(
+          React.createElement(SettingsView, {
+            settings,
+            onUpdateSettings,
+            onClose: () => {},
+            onOpenVscodeSettings: () => {},
           }),
-          onUpdateSettings,
-          onClose: () => {},
-          onOpenVscodeSettings: () => {},
-        }),
+        );
+
+      let tree = renderTree(initialSettings);
+      let saveButton = findButton(tree, 'Save status bar settings');
+      expect(saveButton).not.toBeNull();
+      expect(saveButton!.props.disabled).toBe(true);
+      expect(extractText(tree)).toContain('Click Save to update status bar');
+
+      // Clicking disabled Save handler must be a no-op
+      (saveButton!.props.onClick as () => void)();
+      expect(onUpdateSettings).not.toHaveBeenCalled();
+
+      // Toggle Connection Status (true -> false) and Activity Status (false -> true)
+      const connectionSwitch = findSwitch(tree, 'Connection Status');
+      expect(connectionSwitch).not.toBeNull();
+      expect(connectionSwitch!.props['aria-checked']).toBe(true);
+      (connectionSwitch!.props.onClick as () => void)();
+
+      const activitySwitch = findSwitch(tree, 'Activity Status');
+      expect(activitySwitch).not.toBeNull();
+      expect(activitySwitch!.props['aria-checked']).toBe(false);
+      (activitySwitch!.props.onClick as () => void)();
+
+      expect(onUpdateSettings).not.toHaveBeenCalled();
+
+      tree = renderTree(initialSettings);
+      expect(findSwitch(tree, 'Connection Status')!.props['aria-checked']).toBe(
+        false,
+      );
+      expect(findSwitch(tree, 'Activity Status')!.props['aria-checked']).toBe(
+        true,
+      );
+      expect(extractText(tree)).toContain('Unsaved changes');
+
+      saveButton = findButton(tree, 'Save status bar settings');
+      expect(saveButton).not.toBeNull();
+      expect(saveButton!.props.disabled).toBe(false);
+      expect(saveButton!.props.style).toMatchObject({
+        backgroundColor: 'var(--color-primary)',
+        color: 'var(--color-on-primary)',
+        fontWeight: 700,
+        cursor: 'pointer',
+      });
+
+      // Toggle Project & Git Branch (true -> false) as well before saving
+      (findSwitch(tree, 'Project & Git Branch')!.props.onClick as () => void)();
+      expect(onUpdateSettings).not.toHaveBeenCalled();
+
+      tree = renderTree(initialSettings);
+      saveButton = findButton(tree, 'Save status bar settings');
+      expect(saveButton!.props.disabled).toBe(false);
+      (saveButton!.props.onClick as () => void)();
+
+      const expectedSavedPatch = {
+        statusBarShowConnection: false,
+        statusBarShowActivity: true,
+        statusBarShowContext: true,
+        statusBarShowQuota: false,
+        statusBarShowWorkspace: false,
+      };
+      expect(onUpdateSettings).toHaveBeenCalledTimes(1);
+      expect(onUpdateSettings).toHaveBeenCalledWith(expectedSavedPatch);
+
+      // Host persists the settings and passes updated settings back to SettingsView
+      const persistedSettings = createDefaultAlertSettings(expectedSavedPatch);
+      tree = renderTree(persistedSettings);
+      expect(extractText(tree)).toContain('Saved');
+      expect(extractText(tree)).not.toContain('Unsaved changes');
+      expect(findButton(tree, 'Save status bar settings')!.props.disabled).toBe(
+        true,
       );
 
-      const cases = [
-        {
-          ariaLabel: 'Connection Status',
-          expectedChecked: true,
-          expectedPatch: { statusBarShowConnection: false },
-        },
-        {
-          ariaLabel: 'Activity Status',
-          expectedChecked: false,
-          expectedPatch: { statusBarShowActivity: true },
-        },
-        {
-          ariaLabel: 'Active Chat Context',
-          expectedChecked: true,
-          expectedPatch: { statusBarShowContext: false },
-        },
-        {
-          ariaLabel: 'Quota Limits',
-          expectedChecked: false,
-          expectedPatch: { statusBarShowQuota: true },
-        },
-        {
-          ariaLabel: 'Project & Git Branch',
-          expectedChecked: true,
-          expectedPatch: { statusBarShowWorkspace: false },
-        },
-      ] as const;
+      // Flash clears after 2000ms
+      vi.advanceTimersByTime(2000);
+      tree = renderTree(persistedSettings);
+      expect(extractText(tree)).not.toContain('Saved');
+      expect(extractText(tree)).toContain('Click Save to update status bar');
+    } finally {
+      settingsHookRuntime.endSession();
+      vi.useRealTimers();
+    }
+  });
 
-      for (const item of cases) {
-        onUpdateSettings.mockClear();
-        const toggle = findSwitch(tree, item.ariaLabel);
-        expect(toggle).not.toBeNull();
-        expect(toggle!.props['aria-checked']).toBe(item.expectedChecked);
-        (toggle!.props.onClick as () => void)();
-        expect(onUpdateSettings).toHaveBeenCalledWith(item.expectedPatch);
-      }
+  it('clears dirty state when toggles are reverted and syncs draft when settings props update externally', () => {
+    const onUpdateSettings = vi.fn();
+    settingsHookRuntime.beginSession();
+    try {
+      const initialSettings = createDefaultAlertSettings({
+        statusBarShowQuota: true,
+      });
+
+      const renderTree = (settings: AlertSettings) =>
+        expandNode(
+          React.createElement(SettingsView, {
+            settings,
+            onUpdateSettings,
+            onClose: () => {},
+            onOpenVscodeSettings: () => {},
+          }),
+        );
+
+      let tree = renderTree(initialSettings);
+      (findSwitch(tree, 'Quota Limits')!.props.onClick as () => void)();
+
+      tree = renderTree(initialSettings);
+      expect(findButton(tree, 'Save status bar settings')!.props.disabled).toBe(
+        false,
+      );
+      expect(extractText(tree)).toContain('Unsaved changes');
+
+      // Revert toggle back to persisted value
+      (findSwitch(tree, 'Quota Limits')!.props.onClick as () => void)();
+      tree = renderTree(initialSettings);
+      expect(findButton(tree, 'Save status bar settings')!.props.disabled).toBe(
+        true,
+      );
+      expect(extractText(tree)).toContain('Click Save to update status bar');
+
+      // Stage a different change, then receive external settings update
+      (findSwitch(tree, 'Connection Status')!.props.onClick as () => void)();
+      tree = renderTree(initialSettings);
+      expect(findButton(tree, 'Save status bar settings')!.props.disabled).toBe(
+        false,
+      );
+
+      const externallyUpdated = createDefaultAlertSettings({
+        statusBarShowConnection: true,
+        statusBarShowQuota: false,
+      });
+      // First pass updates useEffect dep sync; subsequent render reflects synced draft
+      renderTree(externallyUpdated);
+      tree = renderTree(externallyUpdated);
+      expect(findSwitch(tree, 'Connection Status')!.props['aria-checked']).toBe(
+        true,
+      );
+      expect(findSwitch(tree, 'Quota Limits')!.props['aria-checked']).toBe(false);
+      expect(findButton(tree, 'Save status bar settings')!.props.disabled).toBe(
+        true,
+      );
+      expect(onUpdateSettings).not.toHaveBeenCalled();
     } finally {
       settingsHookRuntime.endSession();
     }

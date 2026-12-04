@@ -511,7 +511,7 @@ export class SettingsService implements vscode.Disposable {
   private settings: ExtensionSettings;
   private readonly listeners = new Set<(settings: ExtensionSettings) => void>();
   private readonly disposables: vscode.Disposable[] = [];
-  private isUpdating = false;
+  private pendingUpdates = 0;
   private disposed = false;
 
   public constructor(onDidChange?: (settings: ExtensionSettings) => void) {
@@ -525,7 +525,7 @@ export class SettingsService implements vscode.Disposable {
         vscode.workspace.onDidChangeConfiguration((event) => {
           if (
             this.disposed ||
-            this.isUpdating ||
+            this.pendingUpdates > 0 ||
             !event.affectsConfiguration(CONFIG_SECTION)
           ) {
             return;
@@ -574,13 +574,13 @@ export class SettingsService implements vscode.Disposable {
 
     if (changedKeys.length > 0) {
       const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
-      this.isUpdating = true;
+      this.pendingUpdates += 1;
       try {
         for (const key of changedKeys) {
           await config.update(key, next[key], vscode.ConfigurationTarget.Global);
         }
       } finally {
-        this.isUpdating = false;
+        this.pendingUpdates = Math.max(0, this.pendingUpdates - 1);
       }
       this.notifyListeners();
     }

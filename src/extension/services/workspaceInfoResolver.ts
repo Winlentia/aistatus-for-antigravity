@@ -23,6 +23,12 @@ interface GitRepositoryLike {
 interface GitApiLike {
   repositories?: GitRepositoryLike[];
   getRepository?: (uri: vscode.Uri) => GitRepositoryLike | null | undefined;
+  onDidOpenRepository?: (
+    listener: (repo: GitRepositoryLike) => void,
+  ) => vscode.Disposable;
+  onDidCloseRepository?: (
+    listener: (repo: GitRepositoryLike) => void,
+  ) => vscode.Disposable;
 }
 
 interface GitExtensionExportsLike {
@@ -33,81 +39,173 @@ export interface WorkspaceInfoResolverOptions {
   onChange: (info: StatusBarWorkspaceInfo | null) => void;
 }
 
-const HEX_SHA_REGEX = /^[0-9a-fA-F]{7,40}$/;
+const HEX_SHA_REGEX = /^[0-9a-fA-F]{7,64}$/;
 const GITDIR_LINE_REGEX = /^gitdir:\s*(.+)$/im;
+const UNC_OR_NETWORK_PATH_REGEX = /^(\\\\|\/\/)/;
+const MAX_BRANCH_NAME_LENGTH = 128;
+const MAX_DOT_GIT_FILE_BYTES = 4096;
+const MAX_HEAD_FILE_BYTES = 1024;
+const MAX_PARENT_WALK_DEPTH = 64;
+
+function stripControlChars(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code > 0x1f && (code < 0x7f || code > 0x9f)) {
+      out += value[i];
+    }
+  }
+  return out;
+}
+
+function normalizePathForComparison(fsPath: string): string {
+  const resolved = path.resolve(fsPath);
+  if (process.platform === 'win32' || process.platform === 'darwin') {
+    return resolved.toLowerCase();
+  }
+  return resolved;
+}
+
+async function readSmallRegularFile(
+  filePath: string,
+  maxBytes: number,
+): Promise<string | null> {
+  try {
+    const stat = await fs.lstat(filePath);
+    if (!stat.isFile()) {
+      return null;
+    }
+
+    const handle = await fs.open(filePath, 'r');
+    try {
+      const buf = Buffer.alloc(maxBytes);
+      const { bytesRead } = await handle.read(buf, 0, maxBytes, 0);
+      return buf.subarray(0, bytesRead).toString('utf8');
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Parses raw `.git/HEAD` content into a branch name or short detached commit SHA.
  */
 export function parseGitHeadContent(rawContent: string): string | null {
-  const trimmed = rawContent.trim();
-  if (!trimmed) {
+  const firstLine = rawContent.split(/\r?\n/, 1)[0] ?? '';
+  const sanitized = stripControlChars(firstLine).trim();
+  if (!sanitized) {
     return null;
   }
 
-  if (trimmed.toLowerCase().startsWith('ref:')) {
-    const refTarget = trimmed.slice(4).trim();
+  if (sanitized.toLowerCase().startsWith('ref:')) {
+    const refTarget = sanitized.slice(4).trim();
     if (!refTarget) {
       return null;
     }
-    const branchName = refTarget.startsWith('refs/heads/')
+    const stripped = refTarget.startsWith('refs/heads/')
       ? refTarget.slice('refs/heads/'.length).trim()
       : refTarget;
+    const branchName = stripControlChars(stripped)
+      .trim()
+      .slice(0, MAX_BRANCH_NAME_LENGTH);
     return branchName.length > 0 ? branchName : null;
   }
 
-  if (HEX_SHA_REGEX.test(trimmed)) {
-    return trimmed.slice(0, 7);
+  if (HEX_SHA_REGEX.test(sanitized)) {
+    return sanitized.slice(0, 7);
   }
 
   return null;
 }
 
 /**
- * Resolves the active Git branch (or short detached SHA) from `<folderFsPath>/.git`.
- * Handles both standard `.git/` directories and `.git` worktree/submodule pointer files.
+ * Resolves the `.git` directory for `<folderFsPath>` by walking up parent directories
+ * and safely validating worktree/submodule `gitdir:` pointer files.
  */
-export async function resolveGitBranchForFolder(
+export async function resolveGitDirPath(
   folderFsPath: string,
 ): Promise<string | null> {
   if (!folderFsPath) {
     return null;
   }
 
-  const dotGitPath = path.join(folderFsPath, '.git');
-  try {
-    const stat = await fs.stat(dotGitPath);
-    let headPath: string;
-
-    if (stat.isDirectory()) {
-      headPath = path.join(dotGitPath, 'HEAD');
-    } else if (stat.isFile()) {
-      const dotGitContent = await fs.readFile(dotGitPath, 'utf8');
-      const match = GITDIR_LINE_REGEX.exec(dotGitContent);
-      const rawGitDir = match?.[1]?.trim();
-      if (!rawGitDir) {
-        return null;
+  let currentDir = path.resolve(folderFsPath);
+  for (let depth = 0; depth < MAX_PARENT_WALK_DEPTH; depth += 1) {
+    const dotGitPath = path.join(currentDir, '.git');
+    try {
+      const stat = await fs.lstat(dotGitPath);
+      if (stat.isDirectory()) {
+        return dotGitPath;
       }
-      const resolvedGitDir = path.isAbsolute(rawGitDir)
-        ? rawGitDir
-        : path.resolve(folderFsPath, rawGitDir);
-      headPath = path.join(resolvedGitDir, 'HEAD');
-    } else {
-      return null;
+      if (stat.isFile()) {
+        const dotGitContent = await readSmallRegularFile(
+          dotGitPath,
+          MAX_DOT_GIT_FILE_BYTES,
+        );
+        if (!dotGitContent) {
+          return null;
+        }
+        const match = GITDIR_LINE_REGEX.exec(dotGitContent);
+        const rawGitDir = match?.[1]?.trim();
+        if (
+          !rawGitDir ||
+          rawGitDir.includes('\0') ||
+          UNC_OR_NETWORK_PATH_REGEX.test(rawGitDir)
+        ) {
+          return null;
+        }
+        const candidate = path.isAbsolute(rawGitDir)
+          ? path.normalize(rawGitDir)
+          : path.resolve(currentDir, rawGitDir);
+        const candidateStat = await fs.stat(candidate);
+        return candidateStat.isDirectory() ? candidate : null;
+      }
+    } catch {
+      // .git not present or unreadable at this directory level; continue walking up
     }
 
-    const headContent = await fs.readFile(headPath, 'utf8');
-    return parseGitHeadContent(headContent);
-  } catch {
+    const parentDir = path.dirname(currentDir);
+    if (parentDir === currentDir) {
+      break;
+    }
+    currentDir = parentDir;
+  }
+
+  return null;
+}
+
+async function readHeadBranchFromGitDir(
+  gitDir: string,
+): Promise<string | null> {
+  const headPath = path.join(gitDir, 'HEAD');
+  const headContent = await readSmallRegularFile(headPath, MAX_HEAD_FILE_BYTES);
+  if (headContent === null) {
     return null;
   }
+  return parseGitHeadContent(headContent);
+}
+
+/**
+ * Resolves the active Git branch (or short detached SHA) for `<folderFsPath>`.
+ * Handles standard `.git/` directories, nested monorepo subdirectories, and `.git` worktree pointer files.
+ */
+export async function resolveGitBranchForFolder(
+  folderFsPath: string,
+): Promise<string | null> {
+  const gitDir = await resolveGitDirPath(folderFsPath);
+  if (!gitDir) {
+    return null;
+  }
+  return readHeadBranchFromGitDir(gitDir);
 }
 
 function findMatchingGitRepository(
   api: GitApiLike,
   folder: vscode.WorkspaceFolder,
 ): GitRepositoryLike | null {
-  const folderPath = path.resolve(folder.uri.fsPath);
+  const folderPath = normalizePathForComparison(folder.uri.fsPath);
   const repos = Array.isArray(api.repositories) ? api.repositories : [];
 
   let exactMatch: GitRepositoryLike | null = null;
@@ -119,7 +217,7 @@ function findMatchingGitRepository(
     if (!rawRoot) {
       continue;
     }
-    const repoRoot = path.resolve(rawRoot);
+    const repoRoot = normalizePathForComparison(rawRoot);
     if (repoRoot === folderPath) {
       exactMatch = repo;
       break;
@@ -164,9 +262,11 @@ export class WorkspaceInfoResolver implements vscode.Disposable {
   private readonly onChange: (info: StatusBarWorkspaceInfo | null) => void;
   private watcher: vscode.FileSystemWatcher | null = null;
   private watcherSubs: vscode.Disposable[] = [];
-  private watchedFolderPath: string | null = null;
+  private watchedTargetPath: string | null = null;
   private gitStateSub: vscode.Disposable | null = null;
   private subscribedRepo: GitRepositoryLike | null = null;
+  private gitApiSubs: vscode.Disposable[] = [];
+  private subscribedGitApi: GitApiLike | null = null;
   private lastInfo: StatusBarWorkspaceInfo | null = null;
   private hasEmitted = false;
   private refreshSeq = 0;
@@ -187,17 +287,23 @@ export class WorkspaceInfoResolver implements vscode.Disposable {
     if (!folder) {
       this.disposeWatcher();
       this.disposeGitSubscription();
+      this.disposeGitApiSubscriptions();
       this.emitIfChanged(null);
       return null;
     }
 
-    this.ensureWatcher(folder);
-
     const folderName = folder.name || path.basename(folder.uri.fsPath);
     let branch = this.resolveBranchFromGitExtension(folder);
+    const resolvedGitDir = await resolveGitDirPath(folder.uri.fsPath);
 
-    if (branch === null) {
-      branch = await resolveGitBranchForFolder(folder.uri.fsPath);
+    if (this.disposed || currentSeq !== this.refreshSeq) {
+      return this.lastInfo;
+    }
+
+    this.ensureWatcher(folder, resolvedGitDir ?? undefined);
+
+    if (branch === null && resolvedGitDir) {
+      branch = await readHeadBranchFromGitDir(resolvedGitDir);
     }
 
     if (this.disposed || currentSeq !== this.refreshSeq) {
@@ -228,6 +334,7 @@ export class WorkspaceInfoResolver implements vscode.Disposable {
     this.disposed = true;
     this.disposeWatcher();
     this.disposeGitSubscription();
+    this.disposeGitApiSubscriptions();
   }
 
   private resolveBranchFromGitExtension(
@@ -239,14 +346,18 @@ export class WorkspaceInfoResolver implements vscode.Disposable {
         | undefined;
       if (!gitExt?.isActive || typeof gitExt.exports?.getAPI !== 'function') {
         this.disposeGitSubscription();
+        this.disposeGitApiSubscriptions();
         return null;
       }
 
       const api = gitExt.exports.getAPI(1);
       if (!api) {
         this.disposeGitSubscription();
+        this.disposeGitApiSubscriptions();
         return null;
       }
+
+      this.ensureGitApiSubscriptions(api);
 
       const repo = findMatchingGitRepository(api, folder);
       if (!repo) {
@@ -285,29 +396,78 @@ export class WorkspaceInfoResolver implements vscode.Disposable {
       return null;
     } catch {
       this.disposeGitSubscription();
+      this.disposeGitApiSubscriptions();
       return null;
     }
   }
 
-  private ensureWatcher(folder: vscode.WorkspaceFolder): void {
+  private ensureGitApiSubscriptions(api: GitApiLike): void {
+    if (this.subscribedGitApi === api) {
+      return;
+    }
+    this.disposeGitApiSubscriptions();
+    this.subscribedGitApi = api;
+
+    const triggerRefresh = (): void => {
+      if (!this.disposed) {
+        void this.refresh();
+      }
+    };
+
+    if (typeof api.onDidOpenRepository === 'function') {
+      this.gitApiSubs.push(api.onDidOpenRepository(triggerRefresh));
+    }
+    if (typeof api.onDidCloseRepository === 'function') {
+      this.gitApiSubs.push(api.onDidCloseRepository(triggerRefresh));
+    }
+  }
+
+  private ensureWatcher(
+    folder: vscode.WorkspaceFolder,
+    resolvedGitDir?: string,
+  ): void {
     if (typeof vscode.workspace.createFileSystemWatcher !== 'function') {
       return;
     }
-    const folderPath = folder.uri.fsPath;
-    if (this.watcher && this.watchedFolderPath === folderPath) {
+
+    const folderPath = path.resolve(folder.uri.fsPath);
+    const defaultDotGitDir = path.join(folderPath, '.git');
+    const normalizedResolvedGitDir = resolvedGitDir
+      ? path.resolve(resolvedGitDir)
+      : null;
+    const useExternalGitDir =
+      normalizedResolvedGitDir !== null &&
+      normalizePathForComparison(normalizedResolvedGitDir) !==
+        normalizePathForComparison(defaultDotGitDir);
+
+    const watchedTargetPath = useExternalGitDir
+      ? path.join(normalizedResolvedGitDir, 'HEAD')
+      : path.join(defaultDotGitDir, 'HEAD');
+
+    if (this.watcher && this.watchedTargetPath === watchedTargetPath) {
       return;
     }
 
     this.disposeWatcher();
 
-    const pattern =
-      typeof vscode.RelativePattern === 'function'
-        ? new vscode.RelativePattern(folder, '.git/HEAD')
-        : path.join(folderPath, '.git', 'HEAD');
+    let pattern: vscode.GlobPattern;
+    if (typeof vscode.RelativePattern === 'function') {
+      if (useExternalGitDir) {
+        const base =
+          typeof vscode.Uri?.file === 'function'
+            ? vscode.Uri.file(normalizedResolvedGitDir)
+            : (normalizedResolvedGitDir as unknown as vscode.Uri);
+        pattern = new vscode.RelativePattern(base, 'HEAD');
+      } else {
+        pattern = new vscode.RelativePattern(folder, '.git/HEAD');
+      }
+    } else {
+      pattern = watchedTargetPath;
+    }
 
     const watcher = vscode.workspace.createFileSystemWatcher(pattern);
     this.watcher = watcher;
-    this.watchedFolderPath = folderPath;
+    this.watchedTargetPath = watchedTargetPath;
 
     const triggerRefresh = (): void => {
       if (!this.disposed) {
@@ -333,13 +493,21 @@ export class WorkspaceInfoResolver implements vscode.Disposable {
     this.watcherSubs = [];
     this.watcher?.dispose();
     this.watcher = null;
-    this.watchedFolderPath = null;
+    this.watchedTargetPath = null;
   }
 
   private disposeGitSubscription(): void {
     this.gitStateSub?.dispose();
     this.gitStateSub = null;
     this.subscribedRepo = null;
+  }
+
+  private disposeGitApiSubscriptions(): void {
+    for (const sub of this.gitApiSubs) {
+      sub.dispose();
+    }
+    this.gitApiSubs = [];
+    this.subscribedGitApi = null;
   }
 
   private emitIfChanged(info: StatusBarWorkspaceInfo | null): void {

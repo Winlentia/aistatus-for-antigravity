@@ -139,6 +139,41 @@ describe('Phase 19: Status Bar Settings & Provider Sync Integration', () => {
       expect(listener).toHaveBeenCalledTimes(2);
       service.dispose();
     });
+
+    it('suppresses intermediate config-change echoes across overlapping updateSettings() calls', async () => {
+      const resolvers: Array<() => void> = [];
+      vscodeMocks.updateMock.mockImplementation(
+        async (key: string, value: unknown) =>
+          new Promise<void>((resolve) => {
+            resolvers.push(() => {
+              vscodeMocks.configValues.set(key, value);
+              resolve();
+            });
+          }),
+      );
+
+      const listener = vi.fn();
+      const service = new SettingsService(listener);
+
+      const p1 = service.updateSettings({ statusBarShowConnection: false });
+      const p2 = service.updateSettings({ statusBarShowQuota: false });
+
+      // Finish call 1 while call 2 is still in-flight
+      resolvers[0]?.();
+      await p1;
+
+      // Config echo fires before call 2 finishes; pendingUpdates > 0 must ignore it
+      vscodeMocks.triggerConfigChange(CONFIG_SECTION);
+      expect(service.getSettings().statusBarShowQuota).toBe(false);
+
+      // Finish call 2
+      resolvers[1]?.();
+      await p2;
+
+      expect(service.getSettings().statusBarShowConnection).toBe(false);
+      expect(service.getSettings().statusBarShowQuota).toBe(false);
+      service.dispose();
+    });
   });
 
   describe('SidebarViewProvider provider sync and status bar settings diffing', () => {

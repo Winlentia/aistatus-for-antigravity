@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from 'react';
-import { ArrowLeft, ChevronDown, ExternalLink } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowLeft, Check, ChevronDown, ExternalLink } from 'lucide-react';
 import { isNotificationChannel } from '../../shared/protocol';
 import {
   NOTIFICATION_CHANNELS,
@@ -74,6 +74,18 @@ export function SettingsView({
   );
   const [isBackHovered, setIsBackHovered] = useState<boolean>(false);
   const [isVscodeBtnHovered, setIsVscodeBtnHovered] = useState<boolean>(false);
+  const [statusBarDraft, setStatusBarDraft] = useState<StatusBarVisibilitySettings>(
+    () => ({
+      statusBarShowConnection: settings.statusBarShowConnection,
+      statusBarShowActivity: settings.statusBarShowActivity,
+      statusBarShowContext: settings.statusBarShowContext,
+      statusBarShowQuota: settings.statusBarShowQuota,
+      statusBarShowWorkspace: settings.statusBarShowWorkspace,
+    }),
+  );
+  const [statusBarSavedFlash, setStatusBarSavedFlash] = useState<boolean>(false);
+  const [isSaveHovered, setIsSaveHovered] = useState<boolean>(false);
+  const savedFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const pollingId = useId();
   const warningId = useId();
@@ -106,6 +118,68 @@ export function SettingsView({
   useEffect(() => {
     setCriticalDraft(String(settings.quotaCriticalThreshold));
   }, [settings.quotaCriticalThreshold]);
+
+  useEffect(() => {
+    setStatusBarDraft({
+      statusBarShowConnection: settings.statusBarShowConnection,
+      statusBarShowActivity: settings.statusBarShowActivity,
+      statusBarShowContext: settings.statusBarShowContext,
+      statusBarShowQuota: settings.statusBarShowQuota,
+      statusBarShowWorkspace: settings.statusBarShowWorkspace,
+    });
+  }, [
+    settings.statusBarShowConnection,
+    settings.statusBarShowActivity,
+    settings.statusBarShowContext,
+    settings.statusBarShowQuota,
+    settings.statusBarShowWorkspace,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      if (savedFlashTimerRef.current !== null) {
+        clearTimeout(savedFlashTimerRef.current);
+        savedFlashTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const isStatusBarDirty =
+    statusBarDraft.statusBarShowConnection !== settings.statusBarShowConnection ||
+    statusBarDraft.statusBarShowActivity !== settings.statusBarShowActivity ||
+    statusBarDraft.statusBarShowContext !== settings.statusBarShowContext ||
+    statusBarDraft.statusBarShowQuota !== settings.statusBarShowQuota ||
+    statusBarDraft.statusBarShowWorkspace !== settings.statusBarShowWorkspace;
+
+  const handleStatusBarDraftChange = (
+    key: keyof StatusBarVisibilitySettings,
+    checked: boolean,
+  ): void => {
+    if (savedFlashTimerRef.current !== null) {
+      clearTimeout(savedFlashTimerRef.current);
+      savedFlashTimerRef.current = null;
+    }
+    setStatusBarSavedFlash(false);
+    setStatusBarDraft((prev) => ({
+      ...prev,
+      [key]: checked,
+    }));
+  };
+
+  const handleSaveStatusBar = (): void => {
+    if (!isStatusBarDirty) {
+      return;
+    }
+    onUpdateSettings({ ...statusBarDraft });
+    setStatusBarSavedFlash(true);
+    if (savedFlashTimerRef.current !== null) {
+      clearTimeout(savedFlashTimerRef.current);
+    }
+    savedFlashTimerRef.current = setTimeout(() => {
+      setStatusBarSavedFlash(false);
+      savedFlashTimerRef.current = null;
+    }, 2000);
+  };
 
   const pollingOptions = POLLING_INTERVAL_PRESETS.includes(
     settings.pollingIntervalSec as (typeof POLLING_INTERVAL_PRESETS)[number],
@@ -561,15 +635,108 @@ export function SettingsView({
                 </label>
                 <ToggleSwitch
                   id={toggleId}
-                  checked={settings[item.key]}
+                  checked={statusBarDraft[item.key]}
                   ariaLabel={item.title}
                   onChange={(checked) =>
-                    onUpdateSettings({ [item.key]: checked })
+                    handleStatusBarDraftChange(item.key, checked)
                   }
                 />
               </div>
             );
           })}
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-sm)',
+              borderTop: '1px solid var(--color-divider-subtle)',
+              paddingTop: 'var(--space-sm)',
+              minWidth: 0,
+            }}
+          >
+            <div aria-live="polite" style={{ minWidth: 0, flex: 1 }}>
+              {isStatusBarDirty ? (
+                <span
+                  className="type-label-md"
+                  style={{ color: 'var(--color-primary)' }}
+                >
+                  Unsaved changes
+                </span>
+              ) : statusBarSavedFlash ? (
+                <span
+                  className="type-label-md"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '4px',
+                    color: 'var(--color-tertiary)',
+                  }}
+                >
+                  <Check size={12} aria-hidden="true" />
+                  <span>Saved</span>
+                </span>
+              ) : (
+                <span
+                  className="type-label-md"
+                  style={{ color: 'var(--color-on-surface-variant)' }}
+                >
+                  Click Save to update status bar
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={!isStatusBarDirty}
+              aria-label="Save status bar settings"
+              onClick={handleSaveStatusBar}
+              onMouseEnter={() => setIsSaveHovered(true)}
+              onMouseLeave={() => setIsSaveHovered(false)}
+              className="type-body-sm"
+              style={
+                isStatusBarDirty
+                  ? {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      height: '28px',
+                      padding: '0 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: 'none',
+                      backgroundColor: isSaveHovered
+                        ? 'var(--color-primary-container)'
+                        : 'var(--color-primary)',
+                      color: 'var(--color-on-primary)',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      flexShrink: 0,
+                      transition:
+                        'background-color var(--motion-state), color var(--motion-state), opacity var(--motion-state)',
+                    }
+                  : {
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      height: '28px',
+                      padding: '0 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: 'none',
+                      backgroundColor: 'var(--color-surface-container-high)',
+                      color: 'var(--color-on-surface-variant)',
+                      fontWeight: 700,
+                      opacity: 0.6,
+                      cursor: 'not-allowed',
+                      flexShrink: 0,
+                      transition:
+                        'background-color var(--motion-state), color var(--motion-state), opacity var(--motion-state)',
+                    }
+              }
+            >
+              Save
+            </button>
+          </div>
         </div>
       </SectionCard>
 

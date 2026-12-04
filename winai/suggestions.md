@@ -1861,3 +1861,94 @@ None found.
   - **Edge Case:** Strict `===` and `startsWith` path comparisons can miss exact or ancestor Git repositories on case-insensitive Windows/macOS filesystems when drive letter or path casing differs.
   - **Impact:** Missed `vscode.git` repository binding in affected workspaces.
   - **Suggested Handling:** Lowercase normalized paths before comparing on `win32` / `darwin`.
+
+
+## Review: `Phase 20: Unified Single-Item Status Bar, Save Button & Review Hardening` (2026-12-05)
+
+- **Reviewed Files:** `src/extension/services/statusBarController.ts`, `src/extension/services/workspaceInfoResolver.ts`, `src/extension/services/settingsService.ts`, `src/webview/components/SettingsView.tsx`, `tests/statusBarController.test.ts`, `tests/workspaceInfoResolver.test.ts`, `tests/alertsSettingsUi.test.ts`, `tests/statusBarSettingsIntegration.test.ts`
+
+### Security Checker Findings (`security-checker`)
+
+- [ ] **[High]** Mixed-Slash UNC Path Bypass in `.git` `gitdir:` Handling Enables Outbound SMB / NTLM Leak on Windows (`src/extension/services/workspaceInfoResolver.ts:L44`, `src/extension/services/workspaceInfoResolver.ts:L152-L163`)
+  - **Security Risk:** `UNC_OR_NETWORK_PATH_REGEX` (`/^(\\\\|\/\/)/`) blocks `\\` and `//` but misses mixed-slash prefixes (`/\` and `\/`). On Windows, `path.normalize()` converts `/\host\share` into `\\host\share`, triggering an outbound SMB connection during `fs.stat(candidate)`.
+  - **Attack Vector / Scenario:** Opening a repository on Windows whose `.git` file contains `gitdir: /\attacker-host\share` leaks Net-NTLMv2 hashes automatically on activation.
+  - **Suggested Mitigation:** Update regex to `/^[\\/]{2}/` and re-check `candidate` **after** `path.normalize()` / `path.resolve()` (and `fs.realpath()` if resolved).
+
+- [ ] **[Medium]** Unconfined `gitdir:` Traversal and Symlink Following Allow Arbitrary Local Directory Probing & External Watcher Registration (`src/extension/services/workspaceInfoResolver.ts:L159-L163`, `src/extension/services/workspaceInfoResolver.ts:L433-L468`)
+  - **Security Risk:** `resolveGitDirPath()` calls `fs.stat(candidate)` (following symlinks/NTFS junctions) on arbitrary `gitdir:` paths without checking `vscode.workspace.isTrusted`, and registers a persistent `FileSystemWatcher` on external directories.
+  - **Attack Vector / Scenario:** An untrusted repo with a `.git` file pointing via `gitdir:` to an external path or Windows NTFS junction probes external directories or triggers outbound SMB connections.
+  - **Suggested Mitigation:** Use `fs.lstat` / `fs.realpath` with post-resolution UNC validation, and gate external `gitdir:` traversal on `vscode.workspace.isTrusted`.
+
+- [ ] **[Low]** TOCTOU Race Between `fs.lstat()` and `fs.open()` in `readSmallRegularFile` (`src/extension/services/workspaceInfoResolver.ts:L69-L90`)
+  - **Security Risk:** `readSmallRegularFile()` checks `fs.lstat(filePath)` before calling `fs.open(filePath, 'r')` without `O_NOFOLLOW` / `O_NONBLOCK` or re-checking `handle.stat()`.
+  - **Attack Vector / Scenario:** A racing local process swaps `.git/HEAD` with a symlink or FIFO between `lstat()` and `open()`.
+  - **Suggested Mitigation:** Pass `O_NOFOLLOW | O_NONBLOCK` where supported and verify `(await handle.stat()).isFile()` on the opened `FileHandle`.
+
+- [ ] **[Low]** Incomplete Markdown Escaping in `escapeMarkdown` Allows Strikethrough & Bare GFM Autolink Injection in Tooltips (`src/extension/services/statusBarController.ts:L151-L156`, `src/extension/services/statusBarController.ts:L618-L620`)
+  - **Security Risk:** `escapeMarkdown()` omits `~`, `!`, `|` and does not neutralize bare GFM autolinks (`https://...`, `http://...`, `www....`), which VS Code `MarkdownString` renders as clickable links even with `isTrusted = false`.
+  - **Attack Vector / Scenario:** A branch or folder name containing `https://phishing.example` or `~~text~~` renders a clickable link or strikethrough in the hover tooltip.
+  - **Suggested Mitigation:** Add `~`, `!`, `|` to the escape character class and neutralize URL schemes (`https://` / `http://` / `www.`).
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[High]** Unserialized Concurrent `SettingsService.updateSettings()` Calls Can Persist Stale Values Out of Order (`src/extension/services/settingsService.ts:L566-L589`)
+  - **Issue:** Overlapping `updateSettings()` calls touching the same key run their `await config.update(...)` loops concurrently, allowing an earlier call to overwrite a newer value in VS Code config while `this.settings` holds the newer value and `pendingUpdates > 0` suppresses the echo.
+  - **Trigger / Repro:** Call `updateSettings({ statusBarShowConnection: false, statusBarShowQuota: false })` and immediately call `updateSettings({ statusBarShowQuota: true })` while the first `config.update` is awaiting.
+  - **Suggested Fix:** Serialize `updateSettings()` writes through a promise queue (and guard `if (this.disposed)`) so writes always persist in order.
+
+- [ ] **[Medium]** Failed or Partial `config.update()` Leaves `this.settings` Diverged and Breaks Retries (`src/extension/services/settingsService.ts:L573-L586`)
+  - **Issue:** `this.settings = next` is assigned before `await config.update(...)` completes. If a write fails partway through, `this.settings` stays mutated, `notifyListeners()` is skipped, and retrying the same patch becomes a no-op because `next[key] === prev[key]`.
+  - **Trigger / Repro:** Trigger `updateSettings()` when `settings.json` is malformed or read-only.
+  - **Suggested Fix:** In a `catch` block, resync `this.settings = this.readNormalizedFromConfig(prev)`, notify listeners if effective config changed, and rethrow.
+
+- [ ] **[Medium]** Hidden Quota Segment Still Triggers `statusBarItem.warningBackground` (`src/extension/services/statusBarController.ts:L413-L431`)
+  - **Issue:** `isContextCritical` and `isContextAmber` gate on `showContextSegment`, but `isQuotaWarning` does not check `visibility.statusBarShowQuota`.
+  - **Trigger / Repro:** Disable `Quota Limits` (`statusBarShowQuota: false`) while quota is low; the unified status bar item still turns yellow with `warningBackground`.
+  - **Suggested Fix:** Gate `isQuotaWarning` on `visibility.statusBarShowQuota` (consistent with Context visibility).
+
+- [ ] **[Low]** `truncateText()` Slices UTF-16 Code Units After Codicon Escaping (`src/extension/services/statusBarController.ts:L140-L145`, `src/extension/services/statusBarController.ts:L388-L402`)
+  - **Issue:** `.slice()` can split non-BMP emoji surrogate pairs or cut between `\` and `$(` after `sanitizeStatusBarText()`, producing a replacement glyph or trailing `\…`.
+  - **Trigger / Repro:** Folder or branch name with an emoji or `$(` at index 27.
+  - **Suggested Fix:** Truncate by Unicode code points (`Array.from`) before escaping `$(`.
+
+- [ ] **[Low]** Broken `.git` Pointer File (`ENOENT`) Silently Falls Through to Parent Directory Walk (`src/extension/services/workspaceInfoResolver.ts:L142-L167`)
+  - **Issue:** If a `.git` pointer file's `gitdir:` target does not exist, `fs.stat(candidate)` throws `ENOENT`, which is caught by the outer loop `catch` and continues walking up to unrelated parent repositories.
+  - **Trigger / Repro:** Open a broken worktree nested inside another Git repository.
+  - **Suggested Fix:** Wrap `fs.stat(candidate)` in its own `try/catch` that returns `null`.
+
+- [ ] **[Low]** Save Button Hover State (`isSaveHovered`) Sticks `true` After Click Disables Button (`src/webview/components/SettingsView.tsx:L87`, `src/webview/components/SettingsView.tsx:L169-L182`, `src/webview/components/SettingsView.tsx:L690-L717`)
+  - **Issue:** Clicking `Save` immediately sets `disabled={!isStatusBarDirty}` while hovered; disabled buttons suppress `mouseleave`, leaving `isSaveHovered === true` on the next dirty edit.
+  - **Trigger / Repro:** Toggle a switch, hover and click `Save`, move pointer away, toggle another switch.
+  - **Suggested Fix:** Call `setIsSaveHovered(false)` in `handleSaveStatusBar()` (or reset when `!isStatusBarDirty`).
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[Medium]** `ensureWatcher()` Has No Error Handling and Runs Before `emitIfChanged()` (`src/extension/services/workspaceInfoResolver.ts:L303-L318`, `src/extension/services/workspaceInfoResolver.ts:L425-L487`)
+  - **Edge Case:** If `createFileSystemWatcher()` throws (e.g. `ENOSPC`), `refresh()` rejects before `emitIfChanged()`, causing an unhandled rejection and preventing already-resolved workspace info from reaching the status bar.
+  - **Impact:** Missing project/branch display and unhandled promise rejection on watcher exhaustion.
+  - **Suggested Handling:** Wrap watcher creation in `try/catch` so failure degrades gracefully without aborting `refresh()`.
+
+- [ ] **[Medium]** Local Filesystem `.git` Walk Runs on Non-`file` Workspace URIs (`src/extension/services/workspaceInfoResolver.ts:L295-L307`)
+  - **Edge Case:** Virtual/remote workspaces (`scheme !== 'file'`) still pass `folder.uri.fsPath` to `resolveGitDirPath()` and local watcher setup.
+  - **Impact:** Can read an unrelated local `.git/HEAD` or attempt to watch a non-existent path.
+  - **Suggested Handling:** Guard local `.git` filesystem fallback and watcher with `folder.uri.scheme === 'file'`.
+
+- [ ] **[Medium]** `vscode.git` Activation Race on Startup Prevents Git API Subscriptions From Attaching (`src/extension/services/workspaceInfoResolver.ts:L340-L360`)
+  - **Edge Case:** If `vscode.git` is inactive when `activate()` runs `refresh()`, no `vscode.extensions.onDidChange` listener is registered to attach once `vscode.git` activates.
+  - **Impact:** Async/virtual repos may not receive branch updates until another trigger fires `refresh()`.
+  - **Suggested Handling:** Subscribe once to `vscode.extensions.onDidChange` when `gitExt && !gitExt.isActive` (disposing once attached or on `dispose()`).
+
+- [ ] **[Medium]** `STATUS BAR` Draft Sync & `"Saved"` Flash Edge Cases During Async Host Round-Trip (`src/webview/components/SettingsView.tsx:L122-L136`, `src/webview/components/SettingsView.tsx:L169-L182`, `src/webview/components/SettingsView.tsx:L659-L688`)
+  - **Edge Case:** An external `settings` update during the 2s `"Saved"` flash does not clear `statusBarSavedFlash`, and a concurrent poller `state:update` mid-save can briefly revert `statusBarDraft` before `config.update()` finishes.
+  - **Impact:** Brief draft flicker or stale `"Saved"` indicator.
+  - **Suggested Handling:** Clear `statusBarSavedFlash` when external `settings` sync `statusBarDraft`, and guard pending saves cleanly.
+
+- [ ] **[Low]** Branch Names From `vscode.git` Bypass `stripControlChars()` and `MAX_BRANCH_NAME_LENGTH` (`src/extension/services/workspaceInfoResolver.ts:L380-L396`)
+  - **Edge Case:** `resolveBranchFromGitExtension()` returns `HEAD.name.trim()` without stripping control chars or capping to 128 chars like `parseGitHeadContent()`.
+  - **Impact:** Inconsistent length bounds between `vscode.git` and `.git/HEAD` paths.
+  - **Suggested Handling:** Apply `stripControlChars(...).trim().slice(0, MAX_BRANCH_NAME_LENGTH)` in `resolveBranchFromGitExtension()`.
+
+- [ ] **[Low]** `SettingsService.updateSettings()` Writes Only to `ConfigurationTarget.Global` (`src/extension/services/settingsService.ts:L579-L581`)
+  - **Edge Case:** Workspace-level `.vscode/settings.json` overrides take precedence over Global updates, causing apparent save reversion on reload.
+  - **Impact:** Silent reversion in workspaces with explicit `aiStatus.*` overrides.
+  - **Suggested Handling:** Respect workspace/folder overrides via `config.inspect(key)` when persisting.

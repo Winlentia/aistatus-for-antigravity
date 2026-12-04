@@ -123,3 +123,9 @@
   - **Related Pages:** `[Main Dashboard – Populated, Main Dashboard – Disconnected / Empty, Settings View]`
   - **Reference Images:** `[./ref-image/status-bar-reference.png]`
   - **Detail:** [phase-19-customizable-status-bar.md](./phases/phase-19-customizable-status-bar.md)
+
+- [x] **Phase 20: Unified Single-Item Status Bar, Save Button & Review Hardening**
+  - **Description:** Consolidate the 5 separate right status bar items into one unified `vscode.StatusBarItem` (` | `-separated segments, dynamic `AIStatus Dark` accent color + native warning/error backgrounds, and `🔀` / `📁` emojis for project & Git branch), add local draft toggles + a **Save** button to `SettingsView` (`STATUS BAR`), and apply Phase 19 review hardening (hide stale `Ctx` offline, keep reconnect spinner, escape tooltip Markdown, truncate long folder/branch names, and harden `workspaceInfoResolver.ts`).
+  - **Related Pages:** `[Main Dashboard – Populated, Main Dashboard – Disconnected / Empty, Settings View]`
+  - **Reference Images:** `[./ref-image/status-bar-reference.png]`
+  - **Detail:** [phase-20-unified-status-bar-and-save.md](./phases/phase-20-unified-status-bar-and-save.md)

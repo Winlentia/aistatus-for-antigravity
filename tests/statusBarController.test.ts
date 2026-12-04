@@ -47,9 +47,12 @@ vi.mock('vscode', () => ({
 }));
 
 import {
+  escapeMarkdown,
   FOCUS_SIDEBAR_COMMAND,
-  formatStatusBarItems,
+  formatUnifiedStatusBarPresentation,
+  sanitizeStatusBarText,
   StatusBarController,
+  truncateText,
   type StatusBarActivityUpdate,
   type StatusBarQuotaUpdate,
   type StatusBarVisibilitySettings,
@@ -171,7 +174,7 @@ function createActiveChat(
     maxTokens: 200000,
     percentage: 21,
     formattedUsage: '42k / 200k',
-    title: 'Phase 19 Status Bar',
+    title: 'Phase 20 Status Bar',
     modelLabel: 'Claude Opus',
     ...overrides,
   };
@@ -223,9 +226,32 @@ describe('FOCUS_SIDEBAR_COMMAND', () => {
   });
 });
 
-describe('formatStatusBarItems', () => {
-  it('formats all 5 items when connected, active, chat context present, and workspace resolved', () => {
-    const result = formatStatusBarItems({
+describe('sanitization, truncation, and markdown escaping helpers', () => {
+  it('strips ASCII control chars, collapses whitespace, and escapes codicon openers', () => {
+    expect(sanitizeStatusBarText('  $(sync~spin)  my\u0007\napp\t$(alert)  ')).toBe(
+      '\\$(sync~spin) my app \\$(alert)',
+    );
+  });
+
+  it('truncates long strings with an ellipsis and trims trailing whitespace before ellipsis', () => {
+    expect(truncateText('short-name', 28)).toBe('short-name');
+    expect(truncateText('a'.repeat(28), 28)).toBe('a'.repeat(28));
+    expect(truncateText('alpha beta gamma delta epsilon', 12)).toBe('alpha beta…');
+    expect(truncateText('x'.repeat(40), 28)).toBe(`${'x'.repeat(27)}…`);
+  });
+
+  it('escapes markdown metacharacters and collapses newlines/control chars', () => {
+    expect(
+      escapeMarkdown('my_app_v2\n[click](https://evil.test) *bold* `code` #h >q <t \\s'),
+    ).toBe(
+      'my\\_app\\_v2 \\[click\\]\\(https://evil.test\\) \\*bold\\* \\`code\\` \\#h \\>q \\<t \\\\s',
+    );
+  });
+});
+
+describe('formatUnifiedStatusBarPresentation', () => {
+  it('formats unified bar with " | " separator, git emoji, and complete tooltip when all segments are active', () => {
+    const result = formatUnifiedStatusBarPresentation({
       quotaUpdate: createConnectedUpdate(),
       activityUpdate: {
         agentStatus: 'thinking',
@@ -234,7 +260,7 @@ describe('formatStatusBarItems', () => {
           {
             id: 'step-1',
             kind: 'thinking',
-            message: 'Updating status bar controller',
+            message: 'Updating unified status bar',
             timestamp: 1_700_000_000_000,
           },
         ],
@@ -245,81 +271,182 @@ describe('formatStatusBarItems', () => {
       warningUsageThresholdPct: 80,
     });
 
-    expect(result.connection).toEqual({
-      visible: true,
-      text: '$(circle-filled) ai: Listening',
-      color: '#45E3CE',
-      tooltipMarkdown:
-        '**AIStatus for Antigravity** (Pro)\n\nConnected\n\n_Click to open AIStatus sidebar_',
-    });
-
-    expect(result.activity).toEqual({
-      visible: true,
-      text: '$(loading~spin) Thinking...',
-      color: '#8ED5FF',
-      tooltipMarkdown:
-        '**Agent Activity**\n\nStatus: Thinking\nLatest step: Updating status bar controller\n\n_Click to open AIStatus sidebar_',
-    });
-
-    expect(result.context).toEqual({
-      visible: true,
-      text: '$(circle-filled) Ctx 42k / 200k',
-      color: '#45E3CE',
-      backgroundColorId: undefined,
-      tooltipMarkdown:
-        '**Active Chat Context**\n\nChat: Phase 19 Status Bar\nModel: Claude Opus\nUsage: 42k / 200k (21%)\n\n_Click to open AIStatus sidebar_',
-    });
-
-    expect(result.quota.visible).toBe(true);
-    expect(result.quota.text).toBe('D 71% · W 85%');
-    expect(result.quota.color).toBe('#8ED5FF');
-    expect(result.quota.backgroundColorId).toBeUndefined();
-    expect(result.quota.tooltipMarkdown).toContain(
-      '**AIStatus for Antigravity** (Pro · Gemini)',
+    expect(result.visible).toBe(true);
+    expect(result.text).toBe(
+      '$(circle-filled) ai: Listening | $(loading~spin) Thinking... | Ctx 42k / 200k | D 71% · W 85% | 🔀 aistatus - feat/status-bar',
     );
-    expect(result.quota.tooltipMarkdown).toContain(
+    expect(result.color).toBe('#8ED5FF');
+    expect(result.backgroundColorId).toBeUndefined();
+
+    expect(result.tooltipMarkdown).toContain('**AIStatus for Antigravity** (Pro)');
+    expect(result.tooltipMarkdown).toContain('Status: Connected');
+    expect(result.tooltipMarkdown).toContain('Activity: Thinking');
+    expect(result.tooltipMarkdown).toContain(
+      'Latest step: Updating unified status bar',
+    );
+    expect(result.tooltipMarkdown).toContain('**Active Chat Context**');
+    expect(result.tooltipMarkdown).toContain('Chat: Phase 20 Status Bar');
+    expect(result.tooltipMarkdown).toContain('Model: Claude Opus');
+    expect(result.tooltipMarkdown).toContain('Usage: 42k / 200k (21%)');
+    expect(result.tooltipMarkdown).toContain('**Gemini (Active)**');
+    expect(result.tooltipMarkdown).toContain(
       '- Daily: 71% remaining · (71 / 100) · Resets in 3h 15m',
     );
-    expect(result.quota.tooltipMarkdown).toContain(
+    expect(result.tooltipMarkdown).toContain('**Claude**');
+    expect(result.tooltipMarkdown).toContain(
       '- Weekly: 90% remaining · (900 / 1000) · Resets in 6d 2h',
     );
-
-    expect(result.workspace).toEqual({
-      visible: true,
-      text: '$(git-branch) aistatus - feat/status-bar',
-      color: '#E4E1E6',
-      tooltipMarkdown:
-        '**Workspace**\n\nProject: aistatus\nBranch: feat/status-bar\n\n_Click to open AIStatus sidebar_',
-    });
+    expect(result.tooltipMarkdown).toContain('Project: aistatus');
+    expect(result.tooltipMarkdown).toContain('Branch: feat/status-bar');
+    expect(result.tooltipMarkdown).toContain('_Click to open AIStatus sidebar_');
   });
 
-  it('formats connection connecting, error, and disconnected states accurately', () => {
-    const connecting = formatStatusBarItems({
-      quotaUpdate: {
-        connectionStatus: 'connecting',
-        connectionMessage: 'Probing port...',
-        snapshot: null,
+  it('uses folder emoji for non-Git workspace and truncates long folder/branch names while keeping full tooltip', () => {
+    const noGit = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: {
+        folderName: 'very-long-non-git-workspace-folder-name-exceeding-limit',
+        branch: null,
       },
-      activityUpdate: createIdleActivity({ agentStatus: 'thinking' }),
+      visibility: ALL_VISIBLE,
+    });
+
+    expect(noGit.text).toBe(
+      `$(circle-filled) ai: Listening | D 71% · W 85% | 📁 ${'very-long-non-git-workspace-folder-name-exceeding-limit'.slice(0, 35)}…`,
+    );
+    expect(noGit.color).toBe('#45E3CE');
+    expect(noGit.tooltipMarkdown).toContain(
+      'Project: very-long-non-git-workspace-folder-name-exceeding-limit',
+    );
+    expect(noGit.tooltipMarkdown).toContain('Branch: No Git repository');
+
+    const longGit = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: {
+        folderName: 'super-long-repository-folder-name',
+        branch: 'feature/super-long-branch-name-for-phase-20',
+      },
+      visibility: ALL_VISIBLE,
+    });
+
+    expect(longGit.text).toContain(
+      `🔀 ${'super-long-repository-folder-name'.slice(0, 27)}… - ${'feature/super-long-branch-name-for-phase-20'.slice(0, 27)}…`,
+    );
+    expect(longGit.tooltipMarkdown).toContain(
+      'Project: super-long-repository-folder-name',
+    );
+    expect(longGit.tooltipMarkdown).toContain(
+      'Branch: feature/super-long-branch-name-for-phase-20',
+    );
+  });
+
+  it('applies all state accent colors and native warning/error backgrounds with proper precedence', () => {
+    // Connected idle -> #45E3CE
+    const connectedIdle = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ percentage: 84.9 }),
+      }),
       selectedProvider: 'gemini',
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
+    expect(connectedIdle.color).toBe('#45E3CE');
+    expect(connectedIdle.backgroundColorId).toBeUndefined();
 
-    expect(connecting.connection).toMatchObject({
-      visible: true,
-      text: '$(sync~spin) ai: Connecting...',
-      color: '#8ED5FF',
+    // Connecting -> #8ED5FF
+    const connecting = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'connecting',
+        connectionMessage: 'Probing...',
+        snapshot: null,
+      },
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
     });
-    expect(connecting.connection.backgroundColorId).toBeUndefined();
-    expect(connecting.activity.visible).toBe(false);
-    expect(connecting.quota).toMatchObject({
-      visible: true,
-      text: '$(sync~spin) D -- · W --',
-      color: '#8ED5FF',
-    });
+    expect(connecting.color).toBe('#8ED5FF');
+    expect(connecting.backgroundColorId).toBeUndefined();
+    expect(connecting.text).toBe('$(sync~spin) ai: Connecting... | D -- · W --');
 
-    const errored = formatStatusBarItems({
+    // Connected thinking -> #8ED5FF
+    const thinking = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        agentStatus: 'thinking',
+        activeChat: createActiveChat({ percentage: 88 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(thinking.color).toBe('#8ED5FF');
+    expect(thinking.backgroundColorId).toBeUndefined();
+
+    // Connected waiting_for_input -> #BDC2FF
+    const waiting = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        agentStatus: 'waiting_for_input',
+        activeChat: createActiveChat({ percentage: 88 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(waiting.color).toBe('#BDC2FF');
+    expect(waiting.text).toContain('$(comment-discussion) Waiting...');
+    expect(waiting.tooltipMarkdown).toContain('Activity: Waiting for input');
+
+    // Context >= 85% while idle -> #F59E0B
+    const contextAmber = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ percentage: 85 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(contextAmber.color).toBe('#F59E0B');
+    expect(contextAmber.backgroundColorId).toBeUndefined();
+
+    // Context >= 95% -> warningBackground and color undefined
+    const contextCritical = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        agentStatus: 'thinking',
+        activeChat: createActiveChat({ percentage: 95 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(contextCritical.backgroundColorId).toBe(
+      'statusBarItem.warningBackground',
+    );
+    expect(contextCritical.color).toBeUndefined();
+
+    // Context >= 95% does NOT trigger warningBackground when context segment is hidden
+    const hiddenCriticalContext = formatUnifiedStatusBarPresentation({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ percentage: 98 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: { ...ALL_VISIBLE, statusBarShowContext: false },
+    });
+    expect(hiddenCriticalContext.backgroundColorId).toBeUndefined();
+    expect(hiddenCriticalContext.color).toBe('#45E3CE');
+
+    // Error -> errorBackground and color undefined
+    const errored = formatUnifiedStatusBarPresentation({
       quotaUpdate: {
         connectionStatus: 'error',
         connectionMessage: 'Language server unreachable',
@@ -330,21 +457,12 @@ describe('formatStatusBarItems', () => {
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
+    expect(errored.backgroundColorId).toBe('statusBarItem.errorBackground');
+    expect(errored.color).toBeUndefined();
+    expect(errored.text).toBe('$(circle-slash) ai: Offline | D -- · W --');
 
-    expect(errored.connection).toMatchObject({
-      visible: true,
-      text: '$(circle-slash) ai: Offline',
-      backgroundColorId: 'statusBarItem.errorBackground',
-    });
-    expect(errored.connection.color).toBeUndefined();
-    expect(errored.quota).toMatchObject({
-      visible: true,
-      text: 'D -- · W --',
-    });
-    expect(errored.quota.color).toBeUndefined();
-    expect(errored.quota.backgroundColorId).toBeUndefined();
-
-    const disconnected = formatStatusBarItems({
+    // Disconnected -> color undefined and no background
+    const disconnected = formatUnifiedStatusBarPresentation({
       quotaUpdate: {
         connectionStatus: 'disconnected',
         connectionMessage: '   ',
@@ -355,93 +473,131 @@ describe('formatStatusBarItems', () => {
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
-
-    expect(disconnected.connection).toMatchObject({
-      visible: true,
-      text: '$(circle-slash) ai: Offline',
-    });
-    expect(disconnected.connection.backgroundColorId).toBeUndefined();
-    expect(disconnected.connection.tooltipMarkdown).toContain('Disconnected');
+    expect(disconnected.color).toBeUndefined();
+    expect(disconnected.backgroundColorId).toBeUndefined();
+    expect(disconnected.tooltipMarkdown).toContain('Status: Disconnected');
   });
 
-  it('formats waiting_for_input activity and auto-hides when idle or disconnected', () => {
-    const waiting = formatStatusBarItems({
-      quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({ agentStatus: 'waiting_for_input' }),
+  it('auto-hides Ctx when offline or agentStatus is disconnected even if activeChat is non-null', () => {
+    const offlineWithChat = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'disconnected',
+        connectionMessage: 'Disconnected',
+        snapshot: null,
+      },
+      activityUpdate: {
+        agentStatus: 'idle',
+        activeChat: createActiveChat({ percentage: 97, formattedUsage: '194k / 200k' }),
+      },
       selectedProvider: 'gemini',
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
 
-    expect(waiting.activity).toMatchObject({
-      visible: true,
-      text: '$(comment-discussion) Waiting...',
-      color: '#BDC2FF',
-    });
-    expect(waiting.activity.tooltipMarkdown).toContain('Status: Waiting for input');
+    expect(offlineWithChat.text).toBe('$(circle-slash) ai: Offline | D -- · W --');
+    expect(offlineWithChat.text).not.toContain('Ctx');
+    expect(offlineWithChat.backgroundColorId).toBeUndefined();
+    expect(offlineWithChat.tooltipMarkdown).not.toContain('Active Chat Context');
 
-    const idle = formatStatusBarItems({
+    const connectedAgentDisconnected = formatUnifiedStatusBarPresentation({
       quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({ agentStatus: 'idle' }),
+      activityUpdate: {
+        agentStatus: 'disconnected',
+        activeChat: createActiveChat({ percentage: 97, formattedUsage: '194k / 200k' }),
+      },
       selectedProvider: 'gemini',
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
-    expect(idle.activity.visible).toBe(false);
+
+    expect(connectedAgentDisconnected.text).toBe(
+      '$(circle-filled) ai: Listening | D 71% · W 85%',
+    );
+    expect(connectedAgentDisconnected.text).not.toContain('Ctx');
+    expect(connectedAgentDisconnected.backgroundColorId).toBeUndefined();
+    expect(connectedAgentDisconnected.tooltipMarkdown).not.toContain(
+      'Active Chat Context',
+    );
   });
 
-  it('applies amber and warning background thresholds to context usage and auto-hides when missing', () => {
-    const normal = formatStatusBarItems({
-      quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({
-        activeChat: createActiveChat({ percentage: 84.9 }),
-      }),
-      selectedProvider: 'gemini',
-      workspaceInfo: null,
-      visibility: ALL_VISIBLE,
-    });
-    expect(normal.context.color).toBe('#45E3CE');
-    expect(normal.context.backgroundColorId).toBeUndefined();
+  it('handles reconnect with retained snapshot without duplicate spinners and restores metrics once connected', () => {
+    const retainedSnapshot = createSnapshot();
 
-    const amber = formatStatusBarItems({
-      quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({
-        activeChat: createActiveChat({ percentage: 85 }),
-      }),
+    const reconnectingConnShown = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'connecting',
+        connectionMessage: 'Reconnecting...',
+        snapshot: retainedSnapshot,
+      },
+      activityUpdate: {
+        agentStatus: 'thinking',
+        activeChat: createActiveChat(),
+      },
       selectedProvider: 'gemini',
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
-    expect(amber.context.color).toBe('#F59E0B');
-    expect(amber.context.backgroundColorId).toBeUndefined();
 
-    const critical = formatStatusBarItems({
-      quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({
-        activeChat: createActiveChat({ percentage: 95 }),
-      }),
-      selectedProvider: 'gemini',
-      workspaceInfo: null,
-      visibility: ALL_VISIBLE,
-    });
-    expect(critical.context.color).toBeUndefined();
-    expect(critical.context.backgroundColorId).toBe(
-      'statusBarItem.warningBackground',
+    expect(reconnectingConnShown.text).toBe(
+      '$(sync~spin) ai: Connecting... | D -- · W --',
+    );
+    expect(reconnectingConnShown.color).toBe('#8ED5FF');
+    expect(reconnectingConnShown.tooltipMarkdown).toContain(
+      'Connecting to Antigravity language server...',
     );
 
-    const hiddenBlank = formatStatusBarItems({
-      quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({
-        activeChat: createActiveChat({ formattedUsage: '   ' }),
-      }),
+    const reconnectingConnHidden = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'connecting',
+        connectionMessage: 'Reconnecting...',
+        snapshot: retainedSnapshot,
+      },
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: { ...ALL_VISIBLE, statusBarShowConnection: false },
+    });
+
+    expect(reconnectingConnHidden.text).toBe('$(sync~spin) D -- · W --');
+
+    const reconnected = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'connected',
+        connectionMessage: 'Connected',
+        snapshot: retainedSnapshot,
+      },
+      activityUpdate: {
+        agentStatus: 'idle',
+        activeChat: createActiveChat(),
+      },
       selectedProvider: 'gemini',
       workspaceInfo: null,
       visibility: ALL_VISIBLE,
     });
-    expect(hiddenBlank.context.visible).toBe(false);
+
+    expect(reconnected.text).toBe(
+      '$(circle-filled) ai: Listening | Ctx 42k / 200k | D 71% · W 85%',
+    );
+    expect(reconnected.color).toBe('#45E3CE');
+
+    const connectedLoadingSnapshot = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'connected',
+        connectionMessage: 'Connected',
+        snapshot: null,
+      },
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(connectedLoadingSnapshot.text).toBe(
+      '$(circle-filled) ai: Listening | D -- · W --',
+    );
+    expect(connectedLoadingSnapshot.tooltipMarkdown).toContain('Loading quota...');
   });
 
-  it('switches quota metrics by selectedProvider and triggers warning background from active provider', () => {
+  it('switches quota metrics and warning trigger by selectedProvider', () => {
     const lowGeminiUpdate = createConnectedUpdate({
       gemini: { daily: { remainingPercent: 15, available: true } },
       claude: {
@@ -450,7 +606,7 @@ describe('formatStatusBarItems', () => {
       },
     });
 
-    const geminiSelected = formatStatusBarItems({
+    const geminiSelected = formatUnifiedStatusBarPresentation({
       quotaUpdate: lowGeminiUpdate,
       activityUpdate: createIdleActivity(),
       selectedProvider: 'gemini',
@@ -458,13 +614,17 @@ describe('formatStatusBarItems', () => {
       visibility: ALL_VISIBLE,
       warningUsageThresholdPct: 80,
     });
-    expect(geminiSelected.quota.text).toBe('D 15% · W 85%');
-    expect(geminiSelected.quota.backgroundColorId).toBe(
+    expect(geminiSelected.text).toBe(
+      '$(circle-filled) ai: Listening | D 15% · W 85%',
+    );
+    expect(geminiSelected.backgroundColorId).toBe(
       'statusBarItem.warningBackground',
     );
-    expect(geminiSelected.quota.color).toBeUndefined();
+    expect(geminiSelected.color).toBeUndefined();
+    expect(geminiSelected.tooltipMarkdown).toContain('**Gemini (Active)**');
+    expect(geminiSelected.tooltipMarkdown).toContain('**Claude**');
 
-    const claudeSelected = formatStatusBarItems({
+    const claudeSelected = formatUnifiedStatusBarPresentation({
       quotaUpdate: lowGeminiUpdate,
       activityUpdate: createIdleActivity(),
       selectedProvider: 'claude',
@@ -472,33 +632,73 @@ describe('formatStatusBarItems', () => {
       visibility: ALL_VISIBLE,
       warningUsageThresholdPct: 80,
     });
-    expect(claudeSelected.quota.text).toBe('D 84% · W 90%');
-    expect(claudeSelected.quota.backgroundColorId).toBeUndefined();
-    expect(claudeSelected.quota.color).toBe('#8ED5FF');
-    expect(claudeSelected.quota.tooltipMarkdown).toContain('(Pro · Claude)');
+    expect(claudeSelected.text).toBe(
+      '$(circle-filled) ai: Listening | D 84% · W 90%',
+    );
+    expect(claudeSelected.backgroundColorId).toBeUndefined();
+    expect(claudeSelected.color).toBe('#45E3CE');
+    expect(claudeSelected.tooltipMarkdown).toContain('**Gemini**');
+    expect(claudeSelected.tooltipMarkdown).toContain('**Claude (Active)**');
   });
 
-  it('renders folder without git repo using folder icon and respects visibility flags', () => {
-    const noGit = formatStatusBarItems({
-      quotaUpdate: createConnectedUpdate(),
-      activityUpdate: createIdleActivity({
+  it('escapes $(...) codicons in status bar text and markdown metacharacters in tooltips', () => {
+    const result = formatUnifiedStatusBarPresentation({
+      quotaUpdate: {
+        connectionStatus: 'connected',
+        connectionMessage: 'Connected via [proxy](https://evil.test)',
+        snapshot: createSnapshot({ planName: 'Team_Pro*2' }),
+      },
+      activityUpdate: {
         agentStatus: 'thinking',
-        activeChat: createActiveChat(),
-      }),
+        activeChat: createActiveChat({
+          title: 'Fix [bug](https://evil.test) in my_app_v2',
+          modelLabel: 'claude_3_5',
+          formattedUsage: '$(alert) 42k / 200k',
+        }),
+        activities: [
+          {
+            id: 'step-1',
+            kind: 'thinking',
+            message: 'Checking `src_file`\nand #1 <tag>',
+            timestamp: 1_700_000_000_000,
+          },
+        ],
+      },
       selectedProvider: 'gemini',
-      workspaceInfo: { folderName: 'notes', branch: null },
+      workspaceInfo: {
+        folderName: '$(flame) my_app_v2',
+        branch: '$(git-branch) feat_x_[1]',
+      },
       visibility: ALL_VISIBLE,
     });
 
-    expect(noGit.workspace).toEqual({
-      visible: true,
-      text: '$(folder) notes',
-      color: '#E4E1E6',
-      tooltipMarkdown:
-        '**Workspace**\n\nProject: notes\nBranch: No Git repository\n\n_Click to open AIStatus sidebar_',
-    });
+    expect(result.text).toContain('Ctx \\$(alert) 42k / 200k');
+    expect(result.text).toContain('🔀 \\$(flame) my_app_v2 - \\$(git-branch) feat_x_[1]');
 
-    const allHidden = formatStatusBarItems({
+    expect(result.tooltipMarkdown).toContain(
+      '**AIStatus for Antigravity** (Team\\_Pro\\*2)',
+    );
+    expect(result.tooltipMarkdown).toContain(
+      'Status: Connected via \\[proxy\\]\\(https://evil.test\\)',
+    );
+    expect(result.tooltipMarkdown).toContain(
+      'Latest step: Checking \\`src\\_file\\` and \\#1 \\<tag\\>',
+    );
+    expect(result.tooltipMarkdown).toContain(
+      'Chat: Fix \\[bug\\]\\(https://evil.test\\) in my\\_app\\_v2',
+    );
+    expect(result.tooltipMarkdown).toContain('Model: claude\\_3\\_5');
+    expect(result.tooltipMarkdown).toContain(
+      'Usage: $\\(alert\\) 42k / 200k (21%)',
+    );
+    expect(result.tooltipMarkdown).toContain('Project: $\\(flame\\) my\\_app\\_v2');
+    expect(result.tooltipMarkdown).toContain(
+      'Branch: $\\(git-branch\\) feat\\_x\\_\\[1\\]',
+    );
+  });
+
+  it('returns visible: false when all 5 visibility toggles are disabled', () => {
+    const hidden = formatUnifiedStatusBarPresentation({
       quotaUpdate: createConnectedUpdate(),
       activityUpdate: createIdleActivity({
         agentStatus: 'thinking',
@@ -515,24 +715,16 @@ describe('formatStatusBarItems', () => {
       },
     });
 
-    expect(allHidden.connection.visible).toBe(false);
-    expect(allHidden.activity.visible).toBe(false);
-    expect(allHidden.context.visible).toBe(false);
-    expect(allHidden.quota.visible).toBe(false);
-    expect(allHidden.workspace.visible).toBe(false);
+    expect(hidden).toEqual({
+      visible: false,
+      text: '',
+      tooltipMarkdown: '',
+    });
   });
 });
 
 describe('StatusBarController', () => {
   let createdItems: MockStatusBarItem[];
-
-  function getItemById(id: string): MockStatusBarItem {
-    const found = createdItems.find((item) => item.id === id);
-    if (!found) {
-      throw new Error(`Missing status bar item ${id}`);
-    }
-    return found;
-  }
 
   beforeEach(() => {
     createdItems = [];
@@ -546,77 +738,31 @@ describe('StatusBarController', () => {
     );
   });
 
-  it('creates all 5 right-aligned status bar items in priority order 105..101', () => {
+  it('creates exactly one right-aligned status bar item with id aiStatus.statusBar and priority 100', () => {
     const controller = new StatusBarController();
 
-    expect(vscodeMocks.createStatusBarItem).toHaveBeenCalledTimes(5);
-    expect(
-      createdItems.map((item) => ({
-        id: item.id,
-        name: item.name,
-        alignment: item.alignment,
-        priority: item.priority,
-        command: item.command,
-      })),
-    ).toEqual([
-      {
-        id: 'aiStatus.statusBar.connection',
-        name: 'AIStatus: Connection',
-        alignment: vscodeMocks.StatusBarAlignment.Right,
-        priority: 105,
-        command: FOCUS_SIDEBAR_COMMAND,
-      },
-      {
-        id: 'aiStatus.statusBar.activity',
-        name: 'AIStatus: Activity',
-        alignment: vscodeMocks.StatusBarAlignment.Right,
-        priority: 104,
-        command: FOCUS_SIDEBAR_COMMAND,
-      },
-      {
-        id: 'aiStatus.statusBar.context',
-        name: 'AIStatus: Context',
-        alignment: vscodeMocks.StatusBarAlignment.Right,
-        priority: 103,
-        command: FOCUS_SIDEBAR_COMMAND,
-      },
-      {
-        id: 'aiStatus.statusBar.quota',
-        name: 'AIStatus: Quota',
-        alignment: vscodeMocks.StatusBarAlignment.Right,
-        priority: 102,
-        command: FOCUS_SIDEBAR_COMMAND,
-      },
-      {
-        id: 'aiStatus.statusBar.workspace',
-        name: 'AIStatus: Project & Branch',
-        alignment: vscodeMocks.StatusBarAlignment.Right,
-        priority: 101,
-        command: FOCUS_SIDEBAR_COMMAND,
-      },
-    ]);
+    expect(vscodeMocks.createStatusBarItem).toHaveBeenCalledTimes(1);
+    expect(vscodeMocks.createStatusBarItem).toHaveBeenCalledWith(
+      'aiStatus.statusBar',
+      vscodeMocks.StatusBarAlignment.Right,
+      100,
+    );
 
-    // Initially disconnected: connection and quota are shown, others hidden
-    expect(getItemById('aiStatus.statusBar.connection').show).toHaveBeenCalledTimes(1);
-    expect(getItemById('aiStatus.statusBar.quota').show).toHaveBeenCalledTimes(1);
-    expect(getItemById('aiStatus.statusBar.activity').hide).toHaveBeenCalledTimes(1);
-    expect(getItemById('aiStatus.statusBar.context').hide).toHaveBeenCalledTimes(1);
-    expect(getItemById('aiStatus.statusBar.workspace').hide).toHaveBeenCalledTimes(1);
+    const item = createdItems[0];
+    expect(item.name).toBe('AIStatus');
+    expect(item.command).toBe(FOCUS_SIDEBAR_COMMAND);
+    expect(item.text).toBe('$(circle-slash) ai: Offline | D -- · W --');
+    expect(item.show).toHaveBeenCalledTimes(1);
 
     controller.dispose();
   });
 
-  it('updates all 5 items via updateQuota, updateActivity, setSelectedProvider, setWorkspaceInfo, and applySettings', () => {
+  it('updates unified item across quota, activity, provider, workspace, and visibility toggles including hide()', () => {
     const controller = new StatusBarController({
       warningUsageThresholdPct: 80,
       selectedProvider: 'gemini',
     });
-
-    const conn = getItemById('aiStatus.statusBar.connection');
-    const act = getItemById('aiStatus.statusBar.activity');
-    const ctx = getItemById('aiStatus.statusBar.context');
-    const quota = getItemById('aiStatus.statusBar.quota');
-    const ws = getItemById('aiStatus.statusBar.workspace');
+    const item = createdItems[0];
 
     controller.updateQuota(createConnectedUpdate());
     controller.updateActivity({
@@ -626,87 +772,84 @@ describe('StatusBarController', () => {
     });
     controller.setWorkspaceInfo({ folderName: 'my-app', branch: 'main' });
 
-    expect(conn.text).toBe('$(circle-filled) ai: Listening');
-    expect(conn.color).toBe('#45E3CE');
-    expect(conn.tooltip).toBeInstanceOf(vscodeMocks.MockMarkdownString);
+    expect(item.text).toBe(
+      '$(circle-filled) ai: Listening | $(loading~spin) Thinking... | Ctx 42k / 200k | D 71% · W 85% | 🔀 my-app - main',
+    );
+    expect(item.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
     expect(
-      (conn.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).isTrusted,
+      (item.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
+    ).toBe('statusBarItem.warningBackground');
+    expect(item.color).toBeUndefined();
+    expect(item.tooltip).toBeInstanceOf(vscodeMocks.MockMarkdownString);
+    expect(
+      (item.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).isTrusted,
     ).toBe(false);
 
-    expect(act.text).toBe('$(loading~spin) Thinking...');
-    expect(act.show).toHaveBeenCalled();
-
-    expect(ctx.text).toBe('$(circle-filled) Ctx 42k / 200k');
-    expect(ctx.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
-    expect(
-      (ctx.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
-    ).toBe('statusBarItem.warningBackground');
-
-    expect(quota.text).toBe('D 71% · W 85%');
-    expect(ws.text).toBe('$(git-branch) my-app - main');
-
-    // Switch provider to claude
-    controller.setSelectedProvider('claude');
-    expect(quota.text).toBe('D 84% · W 90%');
-
-    // Live visibility toggles via applySettings
-    const prevHideCount = ws.hide.mock.calls.length;
-    controller.applySettings({
-      statusBarShowWorkspace: false,
-      statusBarShowContext: false,
-      quotaWarningThresholdPct: 10, // usedPct >= 10% -> claude 16% used triggers warning
+    // Switch provider to claude and lower context below critical
+    controller.updateActivity({
+      agentStatus: 'idle',
+      activeChat: createActiveChat({ percentage: 40 }),
+      activities: [],
     });
+    controller.setSelectedProvider('claude');
+    expect(item.text).toBe(
+      '$(circle-filled) ai: Listening | Ctx 42k / 200k | D 84% · W 90% | 🔀 my-app - main',
+    );
+    expect(item.backgroundColor).toBeUndefined();
+    expect(item.color).toBe('#45E3CE');
 
-    expect(ws.hide.mock.calls.length).toBeGreaterThan(prevHideCount);
-    expect(ctx.hide).toHaveBeenCalled();
-    expect(quota.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
-    expect(
-      (quota.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
-    ).toBe('statusBarItem.warningBackground');
+    // Hide all 5 segments via applySettings -> calls hide()
+    controller.applySettings({
+      statusBarShowConnection: false,
+      statusBarShowActivity: false,
+      statusBarShowContext: false,
+      statusBarShowQuota: false,
+      statusBarShowWorkspace: false,
+    });
+    expect(item.hide).toHaveBeenCalledTimes(1);
 
-    // Re-enable workspace
-    const prevShowCount = ws.show.mock.calls.length;
+    // Re-enable workspace -> calls show()
+    const prevShowCalls = item.show.mock.calls.length;
     controller.applySettings({ statusBarShowWorkspace: true });
-    expect(ws.show.mock.calls.length).toBeGreaterThan(prevShowCount);
+    expect(item.show.mock.calls.length).toBeGreaterThan(prevShowCalls);
+    expect(item.text).toBe('🔀 my-app - main');
 
     controller.dispose();
   });
 
   it('supports numeric constructor threshold and updates warning state on setWarningThresholdPct()', () => {
     const controller = new StatusBarController(90);
-    const quota = getItemById('aiStatus.statusBar.quota');
+    const item = createdItems[0];
 
     controller.update(
       createConnectedUpdate({
         gemini: { daily: { remainingPercent: 15, available: true } },
       }),
     );
-    expect(quota.backgroundColor).toBeUndefined();
-    expect(quota.color).toBe('#8ED5FF');
+    expect(item.backgroundColor).toBeUndefined();
+    expect(item.color).toBe('#45E3CE');
 
     controller.setWarningThresholdPct(80);
-    expect(quota.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
+    expect(item.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
     expect(
-      (quota.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
+      (item.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
     ).toBe('statusBarItem.warningBackground');
-    expect(quota.color).toBeUndefined();
+    expect(item.color).toBeUndefined();
 
     controller.dispose();
   });
 
-  it('disposes all 5 items once and ignores subsequent calls', () => {
+  it('disposes the item once and ignores subsequent updates', () => {
     const controller = new StatusBarController();
-    const quota = getItemById('aiStatus.statusBar.quota');
+    const item = createdItems[0];
 
     controller.update(createConnectedUpdate());
-    expect(quota.text).toBe('D 71% · W 85%');
+    expect(item.text).toBe('$(circle-filled) ai: Listening | D 71% · W 85%');
 
     controller.dispose();
     controller.dispose();
 
-    for (const item of createdItems) {
-      expect(item.dispose).toHaveBeenCalledTimes(1);
-    }
+    expect(item.dispose).toHaveBeenCalledTimes(1);
 
     controller.updateQuota(
       createConnectedUpdate({
@@ -722,6 +865,6 @@ describe('StatusBarController', () => {
     controller.setWarningThresholdPct(10);
     controller.applySettings({ statusBarShowQuota: false });
 
-    expect(quota.text).toBe('D 71% · W 85%');
+    expect(item.text).toBe('$(circle-filled) ai: Listening | D 71% · W 85%');
   });
 });

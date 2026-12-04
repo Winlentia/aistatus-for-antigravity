@@ -6,25 +6,28 @@ import type {
   ProviderId,
   ProviderQuota,
   QuotaBucket,
+  StatusBarVisibilitySettings,
 } from '../../shared/types';
 import type { QuotaPollerUpdate } from './quotaPoller';
 import type { StatusBarWorkspaceInfo } from './workspaceInfoResolver';
 
+export type { StatusBarVisibilitySettings };
+
 export const FOCUS_SIDEBAR_COMMAND = 'aiStatus.sidebarView.focus';
 
-const DEFAULT_WARNING_THRESHOLD_PCT = 80;
+const UNIFIED_ITEM_ID = 'aiStatus.statusBar';
+const UNIFIED_ITEM_NAME = 'AIStatus';
+const UNIFIED_ITEM_PRIORITY = 100;
 
-const CONNECTION_PRIORITY = 105;
-const ACTIVITY_PRIORITY = 104;
-const CONTEXT_PRIORITY = 103;
-const QUOTA_PRIORITY = 102;
-const WORKSPACE_PRIORITY = 101;
+const DEFAULT_WARNING_THRESHOLD_PCT = 80;
+const FOLDER_WITH_BRANCH_MAX_LEN = 28;
+const BRANCH_MAX_LEN = 28;
+const FOLDER_ONLY_MAX_LEN = 36;
 
 const COLOR_CYAN = '#45E3CE';
 const COLOR_BLUE = '#8ED5FF';
 const COLOR_LAVENDER = '#BDC2FF';
 const COLOR_AMBER = '#F59E0B';
-const COLOR_TEXT = '#E4E1E6';
 
 const FOOTER_MARKDOWN = '_Click to open AIStatus sidebar_';
 
@@ -39,20 +42,12 @@ export interface StatusBarActivityUpdate {
   activities?: ActivityItem[];
 }
 
-export interface StatusBarVisibilitySettings {
-  statusBarShowConnection: boolean;
-  statusBarShowActivity: boolean;
-  statusBarShowContext: boolean;
-  statusBarShowQuota: boolean;
-  statusBarShowWorkspace: boolean;
-}
-
 export type StatusBarControllerOptions = Partial<StatusBarVisibilitySettings> & {
   warningUsageThresholdPct?: number;
   selectedProvider?: ProviderId;
 };
 
-export interface StatusBarItemPresentation {
+export interface StatusBarPresentation {
   visible: boolean;
   text: string;
   tooltipMarkdown: string;
@@ -62,15 +57,7 @@ export interface StatusBarItemPresentation {
     | 'statusBarItem.errorBackground';
 }
 
-export interface StatusBarAllPresentations {
-  connection: StatusBarItemPresentation;
-  activity: StatusBarItemPresentation;
-  context: StatusBarItemPresentation;
-  quota: StatusBarItemPresentation;
-  workspace: StatusBarItemPresentation;
-}
-
-export interface FormatStatusBarItemsInput {
+export interface FormatStatusBarInput {
   quotaUpdate: StatusBarQuotaUpdate;
   activityUpdate: StatusBarActivityUpdate;
   selectedProvider?: ProviderId;
@@ -127,6 +114,47 @@ function isBucketWarning(bucket: QuotaBucket, thresholdPct: number): boolean {
   return usedPct >= thresholdPct;
 }
 
+function replaceControlCharsWithSpace(value: string): string {
+  let out = '';
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    out += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : value[i];
+  }
+  return out;
+}
+
+/**
+ * Strips ASCII control chars, collapses whitespace, and escapes literal `$(`
+ * codicon openers so untrusted strings cannot inject VS Code icons.
+ */
+export function sanitizeStatusBarText(value: string): string {
+  return replaceControlCharsWithSpace(value)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/\$\(/g, () => '\\$(');
+}
+
+/**
+ * Truncates text to `maxLen` characters, appending an ellipsis when shortened.
+ */
+export function truncateText(value: string, maxLen: number): string {
+  if (value.length <= maxLen) {
+    return value;
+  }
+  return `${value.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+}
+
+/**
+ * Collapses control chars/newlines and escapes Markdown metacharacters so
+ * untrusted values render safely in a `MarkdownString` tooltip.
+ */
+export function escapeMarkdown(value: string): string {
+  return replaceControlCharsWithSpace(value)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[\\[\]()*_`#><]/g, (ch) => `\\${ch}`);
+}
+
 function formatCountNumber(value: number): string {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
@@ -152,7 +180,7 @@ function formatBucketLine(label: string, bucket: QuotaBucket): string {
     );
   }
 
-  const resetsIn = bucket.resetsInLabel.trim();
+  const resetsIn = escapeMarkdown(bucket.resetsInLabel);
   if (resetsIn.length > 0 && resetsIn !== '—') {
     parts.push(`Resets in ${resetsIn}`);
   }
@@ -160,315 +188,279 @@ function formatBucketLine(label: string, bucket: QuotaBucket): string {
   return `- ${label}: ${parts.join(' · ')}`;
 }
 
-function formatProviderSection(title: string, provider: ProviderQuota): string {
+function formatProviderSection(
+  title: string,
+  provider: ProviderQuota,
+  isActive: boolean,
+): string {
+  const heading = isActive ? `**${title} (Active)**` : `**${title}**`;
   return [
-    `**${title}**`,
+    heading,
     formatBucketLine('Daily', provider.daily),
     formatBucketLine('Weekly', provider.weekly),
   ].join('\n');
 }
 
-function formatConnectionPresentation(
-  quotaUpdate: StatusBarQuotaUpdate,
-  visible: boolean,
-): StatusBarItemPresentation {
-  const planName = quotaUpdate.snapshot?.planName?.trim();
-  const header =
-    quotaUpdate.connectionStatus === 'connected' && planName
-      ? `**AIStatus for Antigravity** (${planName})`
-      : '**AIStatus for Antigravity**';
-
-  const message = quotaUpdate.connectionMessage.trim();
-
-  if (quotaUpdate.connectionStatus === 'connected') {
-    const statusLine = message || 'Connected';
-    return {
-      visible,
-      text: '$(circle-filled) ai: Listening',
-      color: COLOR_CYAN,
-      tooltipMarkdown: [header, statusLine, FOOTER_MARKDOWN].join('\n\n'),
-    };
-  }
-
-  if (quotaUpdate.connectionStatus === 'connecting') {
-    const statusLine =
-      message || 'Connecting to Antigravity language server...';
-    return {
-      visible,
-      text: '$(sync~spin) ai: Connecting...',
-      color: COLOR_BLUE,
-      tooltipMarkdown: [header, statusLine, FOOTER_MARKDOWN].join('\n\n'),
-    };
-  }
-
-  if (quotaUpdate.connectionStatus === 'error') {
-    const statusLine = message || 'Language server unreachable';
-    return {
-      visible,
-      text: '$(circle-slash) ai: Offline',
-      backgroundColorId: 'statusBarItem.errorBackground',
-      tooltipMarkdown: [header, statusLine, FOOTER_MARKDOWN].join('\n\n'),
-    };
-  }
-
-  const statusLine = message || 'Disconnected';
-  return {
-    visible,
-    text: '$(circle-slash) ai: Offline',
-    tooltipMarkdown: [header, statusLine, FOOTER_MARKDOWN].join('\n\n'),
-  };
-}
-
-function formatActivityPresentation(
+function formatUnifiedTooltip(
   quotaUpdate: StatusBarQuotaUpdate,
   activityUpdate: StatusBarActivityUpdate,
-  showActivity: boolean,
-): StatusBarItemPresentation {
+  selectedProvider: ProviderId,
+  workspaceInfo: StatusBarWorkspaceInfo | null,
+): string {
+  const isConnected = quotaUpdate.connectionStatus === 'connected';
+  const rawPlanName = quotaUpdate.snapshot?.planName?.trim();
+  const escapedPlanName = rawPlanName ? escapeMarkdown(rawPlanName) : '';
+  const header =
+    isConnected && escapedPlanName
+      ? `**AIStatus for Antigravity** (${escapedPlanName})`
+      : '**AIStatus for Antigravity**';
+
+  const sections: string[] = [header];
+
+  const escapedMessage = escapeMarkdown(quotaUpdate.connectionMessage);
+  let statusLine: string;
+  if (isConnected) {
+    statusLine = escapedMessage || 'Connected';
+  } else if (quotaUpdate.connectionStatus === 'connecting') {
+    statusLine = escapedMessage || 'Connecting to Antigravity language server...';
+  } else if (quotaUpdate.connectionStatus === 'error') {
+    statusLine = escapedMessage || 'Language server unreachable';
+  } else {
+    statusLine = escapedMessage || 'Disconnected';
+  }
+
   const isActiveState =
     activityUpdate.agentStatus === 'thinking' ||
     activityUpdate.agentStatus === 'waiting_for_input';
-
-  if (
-    !showActivity ||
-    quotaUpdate.connectionStatus !== 'connected' ||
-    !isActiveState
-  ) {
-    return {
-      visible: false,
-      text: '',
-      tooltipMarkdown: '',
-    };
+  const statusLines = [`Status: ${statusLine}`];
+  if (isConnected && isActiveState) {
+    const stateLabel =
+      activityUpdate.agentStatus === 'thinking'
+        ? 'Thinking'
+        : 'Waiting for input';
+    statusLines.push(`Activity: ${stateLabel}`);
+    const latestStepRaw = activityUpdate.activities?.[0]?.message;
+    const latestStep = latestStepRaw ? escapeMarkdown(latestStepRaw) : '';
+    if (latestStep) {
+      statusLines.push(`Latest step: ${latestStep}`);
+    }
   }
+  sections.push(statusLines.join('\n'));
 
-  const isThinking = activityUpdate.agentStatus === 'thinking';
-  const text = isThinking
-    ? '$(loading~spin) Thinking...'
-    : '$(comment-discussion) Waiting...';
-  const color = isThinking ? COLOR_BLUE : COLOR_LAVENDER;
-  const stateLabel = isThinking ? 'Thinking' : 'Waiting for input';
-  const latestStep = activityUpdate.activities?.[0]?.message?.trim();
-
-  const detailLines = [`Status: ${stateLabel}`];
-  if (latestStep) {
-    detailLines.push(`Latest step: ${latestStep}`);
-  }
-
-  return {
-    visible: true,
-    text,
-    color,
-    tooltipMarkdown: [
-      '**Agent Activity**',
-      detailLines.join('\n'),
-      FOOTER_MARKDOWN,
-    ].join('\n\n'),
-  };
-}
-
-function formatContextPresentation(
-  activityUpdate: StatusBarActivityUpdate,
-  showContext: boolean,
-): StatusBarItemPresentation {
   const activeChat = activityUpdate.activeChat;
-  const formattedUsage = activeChat?.formattedUsage.trim() ?? '';
-
-  if (!showContext || activeChat === null || formattedUsage.length === 0) {
-    return {
-      visible: false,
-      text: '',
-      tooltipMarkdown: '',
-    };
+  const safeUsage = activeChat ? sanitizeStatusBarText(activeChat.formattedUsage) : '';
+  if (
+    isConnected &&
+    activityUpdate.agentStatus !== 'disconnected' &&
+    activeChat !== null &&
+    safeUsage.length > 0
+  ) {
+    const contextLines: string[] = ['**Active Chat Context**'];
+    const title = activeChat.title ? escapeMarkdown(activeChat.title) : '';
+    if (title) {
+      contextLines.push(`Chat: ${title}`);
+    }
+    const modelLabel = activeChat.modelLabel
+      ? escapeMarkdown(activeChat.modelLabel)
+      : '';
+    if (modelLabel) {
+      contextLines.push(`Model: ${modelLabel}`);
+    }
+    const pct = Math.round(clampPercent(activeChat.percentage, 0));
+    contextLines.push(
+      `Usage: ${escapeMarkdown(activeChat.formattedUsage)} (${pct}%)`,
+    );
+    sections.push(contextLines.join('\n'));
   }
 
-  const percentage = clampPercent(activeChat.percentage, 0);
-  let color: string | undefined;
-  let backgroundColorId: StatusBarItemPresentation['backgroundColorId'];
-
-  if (percentage >= 95) {
-    backgroundColorId = 'statusBarItem.warningBackground';
-    color = undefined;
-  } else if (percentage >= 85) {
-    color = COLOR_AMBER;
+  if (isConnected && quotaUpdate.snapshot !== null) {
+    sections.push(
+      formatProviderSection(
+        'Gemini',
+        quotaUpdate.snapshot.gemini,
+        selectedProvider === 'gemini',
+      ),
+    );
+    sections.push(
+      formatProviderSection(
+        'Claude',
+        quotaUpdate.snapshot.claude,
+        selectedProvider === 'claude',
+      ),
+    );
+  } else if (quotaUpdate.connectionStatus === 'connecting') {
+    sections.push('**Quota**\nConnecting to Antigravity language server...');
+  } else if (isConnected && quotaUpdate.snapshot === null) {
+    sections.push('**Quota**\nLoading quota...');
   } else {
-    color = COLOR_CYAN;
+    sections.push(`**Quota**\n${escapedMessage || 'Disconnected'}`);
   }
 
-  const detailLines: string[] = [];
-  const title = activeChat.title?.trim();
-  if (title) {
-    detailLines.push(`Chat: ${title}`);
-  }
-  const modelLabel = activeChat.modelLabel?.trim();
-  if (modelLabel) {
-    detailLines.push(`Model: ${modelLabel}`);
-  }
-  detailLines.push(`Usage: ${formattedUsage} (${Math.round(percentage)}%)`);
-
-  return {
-    visible: true,
-    text: `$(circle-filled) Ctx ${formattedUsage}`,
-    color,
-    backgroundColorId,
-    tooltipMarkdown: [
-      '**Active Chat Context**',
-      detailLines.join('\n'),
-      FOOTER_MARKDOWN,
-    ].join('\n\n'),
-  };
-}
-
-function formatQuotaPresentation(
-  quotaUpdate: StatusBarQuotaUpdate,
-  selectedProvider: ProviderId,
-  showQuota: boolean,
-  thresholdPct: number,
-): StatusBarItemPresentation {
-  if (quotaUpdate.connectionStatus === 'connected' && quotaUpdate.snapshot !== null) {
-    const { snapshot } = quotaUpdate;
-    const providerQuota = snapshot[selectedProvider];
-    const dText = providerQuota.daily.available
-      ? `${Math.round(clampPercent(providerQuota.daily.remainingPercent, 0))}%`
-      : '--';
-    const wText = providerQuota.weekly.available
-      ? `${Math.round(clampPercent(providerQuota.weekly.remainingPercent, 0))}%`
-      : '--';
-
-    const isWarning =
-      isBucketWarning(providerQuota.daily, thresholdPct) ||
-      isBucketWarning(providerQuota.weekly, thresholdPct);
-
-    const providerLabel = selectedProvider === 'claude' ? 'Claude' : 'Gemini';
-    const planName = snapshot.planName?.trim();
-    const header = planName
-      ? `**AIStatus for Antigravity** (${planName} · ${providerLabel})`
-      : `**AIStatus for Antigravity** (${providerLabel})`;
-
-    const tooltipMarkdown = [
-      header,
-      formatProviderSection('Gemini', snapshot.gemini),
-      formatProviderSection('Claude', snapshot.claude),
-      FOOTER_MARKDOWN,
-    ].join('\n\n');
-
-    return {
-      visible: showQuota,
-      text: `D ${dText} · W ${wText}`,
-      color: isWarning ? undefined : COLOR_BLUE,
-      backgroundColorId: isWarning
-        ? 'statusBarItem.warningBackground'
-        : undefined,
-      tooltipMarkdown,
-    };
+  if (workspaceInfo !== null && workspaceInfo.folderName.trim().length > 0) {
+    const escapedFolder = escapeMarkdown(workspaceInfo.folderName);
+    if (escapedFolder) {
+      const escapedBranch = workspaceInfo.branch
+        ? escapeMarkdown(workspaceInfo.branch)
+        : '';
+      sections.push(
+        [
+          '**Workspace**',
+          `Project: ${escapedFolder}`,
+          `Branch: ${escapedBranch || 'No Git repository'}`,
+        ].join('\n'),
+      );
+    }
   }
 
-  const message = quotaUpdate.connectionMessage.trim();
-
-  if (quotaUpdate.connectionStatus === 'connecting' && quotaUpdate.snapshot === null) {
-    return {
-      visible: showQuota,
-      text: '$(sync~spin) D -- · W --',
-      color: COLOR_BLUE,
-      tooltipMarkdown: [
-        '**AIStatus for Antigravity**',
-        message || 'Connecting to Antigravity language server...',
-        FOOTER_MARKDOWN,
-      ].join('\n\n'),
-    };
-  }
-
-  return {
-    visible: showQuota,
-    text: 'D -- · W --',
-    tooltipMarkdown: [
-      '**AIStatus for Antigravity**',
-      message || 'Disconnected',
-      FOOTER_MARKDOWN,
-    ].join('\n\n'),
-  };
-}
-
-function formatWorkspacePresentation(
-  workspaceInfo: StatusBarWorkspaceInfo | null,
-  showWorkspace: boolean,
-): StatusBarItemPresentation {
-  const folderName = workspaceInfo?.folderName.trim() ?? '';
-  if (!showWorkspace || workspaceInfo === null || folderName.length === 0) {
-    return {
-      visible: false,
-      text: '',
-      tooltipMarkdown: '',
-    };
-  }
-
-  const branch = workspaceInfo.branch?.trim() || null;
-  const text = branch
-    ? `$(git-branch) ${folderName} - ${branch}`
-    : `$(folder) ${folderName}`;
-
-  const detailLines = [
-    `Project: ${folderName}`,
-    `Branch: ${branch ?? 'No Git repository'}`,
-  ];
-
-  return {
-    visible: true,
-    text,
-    color: COLOR_TEXT,
-    tooltipMarkdown: [
-      '**Workspace**',
-      detailLines.join('\n'),
-      FOOTER_MARKDOWN,
-    ].join('\n\n'),
-  };
+  sections.push(FOOTER_MARKDOWN);
+  return sections.join('\n\n');
 }
 
 /**
- * Pure formatter computing presentations for all 5 right-aligned status bar items.
+ * Pure formatter computing the single unified right-aligned status bar presentation.
  */
-export function formatStatusBarItems(
-  input: FormatStatusBarItemsInput,
-): StatusBarAllPresentations {
+export function formatUnifiedStatusBarPresentation(
+  input: FormatStatusBarInput,
+): StatusBarPresentation {
   const visibility = resolveVisibility(input.visibility);
   const selectedProvider: ProviderId = input.selectedProvider ?? 'gemini';
   const threshold = normalizeThresholdPct(input.warningUsageThresholdPct);
+  const { quotaUpdate, activityUpdate, workspaceInfo } = input;
+  const isConnected = quotaUpdate.connectionStatus === 'connected';
+
+  const segments: string[] = [];
+
+  if (visibility.statusBarShowConnection) {
+    if (isConnected) {
+      segments.push('$(circle-filled) ai: Listening');
+    } else if (quotaUpdate.connectionStatus === 'connecting') {
+      segments.push('$(sync~spin) ai: Connecting...');
+    } else {
+      segments.push('$(circle-slash) ai: Offline');
+    }
+  }
+
+  const isActiveState =
+    activityUpdate.agentStatus === 'thinking' ||
+    activityUpdate.agentStatus === 'waiting_for_input';
+  if (visibility.statusBarShowActivity && isConnected && isActiveState) {
+    segments.push(
+      activityUpdate.agentStatus === 'thinking'
+        ? '$(loading~spin) Thinking...'
+        : '$(comment-discussion) Waiting...',
+    );
+  }
+
+  const safeFormattedUsage = activityUpdate.activeChat
+    ? sanitizeStatusBarText(activityUpdate.activeChat.formattedUsage)
+    : '';
+  const showContextSegment =
+    visibility.statusBarShowContext &&
+    isConnected &&
+    activityUpdate.agentStatus !== 'disconnected' &&
+    activityUpdate.activeChat !== null &&
+    safeFormattedUsage.length > 0;
+  if (showContextSegment) {
+    segments.push(`Ctx ${safeFormattedUsage}`);
+  }
+
+  if (visibility.statusBarShowQuota) {
+    if (isConnected && quotaUpdate.snapshot !== null) {
+      const providerQuota = quotaUpdate.snapshot[selectedProvider];
+      const dText = providerQuota.daily.available
+        ? `${Math.round(clampPercent(providerQuota.daily.remainingPercent, 0))}%`
+        : '--';
+      const wText = providerQuota.weekly.available
+        ? `${Math.round(clampPercent(providerQuota.weekly.remainingPercent, 0))}%`
+        : '--';
+      segments.push(`D ${dText} · W ${wText}`);
+    } else if (quotaUpdate.connectionStatus === 'connecting') {
+      segments.push(
+        visibility.statusBarShowConnection
+          ? 'D -- · W --'
+          : '$(sync~spin) D -- · W --',
+      );
+    } else {
+      segments.push('D -- · W --');
+    }
+  }
+
+  const safeFolder = workspaceInfo
+    ? sanitizeStatusBarText(workspaceInfo.folderName)
+    : '';
+  if (visibility.statusBarShowWorkspace && safeFolder.length > 0) {
+    const safeBranch = workspaceInfo?.branch
+      ? sanitizeStatusBarText(workspaceInfo.branch)
+      : '';
+    if (safeBranch.length > 0) {
+      segments.push(
+        `🔀 ${truncateText(safeFolder, FOLDER_WITH_BRANCH_MAX_LEN)} - ${truncateText(safeBranch, BRANCH_MAX_LEN)}`,
+      );
+    } else {
+      segments.push(`📁 ${truncateText(safeFolder, FOLDER_ONLY_MAX_LEN)}`);
+    }
+  }
+
+  if (segments.length === 0) {
+    return {
+      visible: false,
+      text: '',
+      tooltipMarkdown: '',
+    };
+  }
+
+  const providerQuota = quotaUpdate.snapshot?.[selectedProvider];
+  const isQuotaWarning =
+    isConnected &&
+    quotaUpdate.snapshot !== null &&
+    providerQuota !== undefined &&
+    (isBucketWarning(providerQuota.daily, threshold) ||
+      isBucketWarning(providerQuota.weekly, threshold));
+
+  const contextPct = clampPercent(activityUpdate.activeChat?.percentage ?? 0, 0);
+  const isContextCritical = showContextSegment && contextPct >= 95;
+  const isContextAmber = showContextSegment && contextPct >= 85;
+
+  let color: string | undefined;
+  let backgroundColorId: StatusBarPresentation['backgroundColorId'];
+
+  if (quotaUpdate.connectionStatus === 'error') {
+    backgroundColorId = 'statusBarItem.errorBackground';
+  } else if (isQuotaWarning || isContextCritical) {
+    backgroundColorId = 'statusBarItem.warningBackground';
+  } else if (quotaUpdate.connectionStatus === 'connecting') {
+    color = COLOR_BLUE;
+  } else if (isConnected) {
+    if (activityUpdate.agentStatus === 'thinking') {
+      color = COLOR_BLUE;
+    } else if (activityUpdate.agentStatus === 'waiting_for_input') {
+      color = COLOR_LAVENDER;
+    } else if (isContextAmber) {
+      color = COLOR_AMBER;
+    } else {
+      color = COLOR_CYAN;
+    }
+  }
 
   return {
-    connection: formatConnectionPresentation(
-      input.quotaUpdate,
-      visibility.statusBarShowConnection,
-    ),
-    activity: formatActivityPresentation(
-      input.quotaUpdate,
-      input.activityUpdate,
-      visibility.statusBarShowActivity,
-    ),
-    context: formatContextPresentation(
-      input.activityUpdate,
-      visibility.statusBarShowContext,
-    ),
-    quota: formatQuotaPresentation(
-      input.quotaUpdate,
+    visible: true,
+    text: segments.join(' | '),
+    tooltipMarkdown: formatUnifiedTooltip(
+      quotaUpdate,
+      activityUpdate,
       selectedProvider,
-      visibility.statusBarShowQuota,
-      threshold,
+      workspaceInfo,
     ),
-    workspace: formatWorkspacePresentation(
-      input.workspaceInfo,
-      visibility.statusBarShowWorkspace,
-    ),
+    color,
+    backgroundColorId,
   };
 }
 
 /**
- * Manages the 5 right-aligned VS Code status bar items for AIStatus:
- * Connection (105), Activity (104), Context (103), Quota (102), and Workspace (101).
+ * Manages the single unified right-aligned VS Code status bar item for AIStatus.
  */
 export class StatusBarController implements vscode.Disposable {
-  private readonly connectionItem: vscode.StatusBarItem;
-  private readonly activityItem: vscode.StatusBarItem;
-  private readonly contextItem: vscode.StatusBarItem;
-  private readonly quotaItem: vscode.StatusBarItem;
-  private readonly workspaceItem: vscode.StatusBarItem;
+  private readonly item: vscode.StatusBarItem;
 
   private warningUsageThresholdPct: number;
   private selectedProvider: ProviderId;
@@ -493,31 +485,13 @@ export class StatusBarController implements vscode.Disposable {
       this.visibility = resolveVisibility(optionsOrThreshold);
     }
 
-    this.connectionItem = this.createItem(
-      'aiStatus.statusBar.connection',
-      'AIStatus: Connection',
-      CONNECTION_PRIORITY,
+    this.item = vscode.window.createStatusBarItem(
+      UNIFIED_ITEM_ID,
+      vscode.StatusBarAlignment.Right,
+      UNIFIED_ITEM_PRIORITY,
     );
-    this.activityItem = this.createItem(
-      'aiStatus.statusBar.activity',
-      'AIStatus: Activity',
-      ACTIVITY_PRIORITY,
-    );
-    this.contextItem = this.createItem(
-      'aiStatus.statusBar.context',
-      'AIStatus: Context',
-      CONTEXT_PRIORITY,
-    );
-    this.quotaItem = this.createItem(
-      'aiStatus.statusBar.quota',
-      'AIStatus: Quota',
-      QUOTA_PRIORITY,
-    );
-    this.workspaceItem = this.createItem(
-      'aiStatus.statusBar.workspace',
-      'AIStatus: Project & Branch',
-      WORKSPACE_PRIORITY,
-    );
+    this.item.name = UNIFIED_ITEM_NAME;
+    this.item.command = FOCUS_SIDEBAR_COMMAND;
 
     this.lastQuotaUpdate = {
       connectionStatus: 'disconnected',
@@ -613,30 +587,11 @@ export class StatusBarController implements vscode.Disposable {
       return;
     }
     this.disposed = true;
-    this.connectionItem.dispose();
-    this.activityItem.dispose();
-    this.contextItem.dispose();
-    this.quotaItem.dispose();
-    this.workspaceItem.dispose();
-  }
-
-  private createItem(
-    id: string,
-    name: string,
-    priority: number,
-  ): vscode.StatusBarItem {
-    const item = vscode.window.createStatusBarItem(
-      id,
-      vscode.StatusBarAlignment.Right,
-      priority,
-    );
-    item.name = name;
-    item.command = FOCUS_SIDEBAR_COMMAND;
-    return item;
+    this.item.dispose();
   }
 
   private render(): void {
-    const presentations = formatStatusBarItems({
+    const presentation = formatUnifiedStatusBarPresentation({
       quotaUpdate: this.lastQuotaUpdate,
       activityUpdate: this.lastActivityUpdate,
       selectedProvider: this.selectedProvider,
@@ -645,32 +600,25 @@ export class StatusBarController implements vscode.Disposable {
       warningUsageThresholdPct: this.warningUsageThresholdPct,
     });
 
-    this.applyPresentation(this.connectionItem, presentations.connection);
-    this.applyPresentation(this.activityItem, presentations.activity);
-    this.applyPresentation(this.contextItem, presentations.context);
-    this.applyPresentation(this.quotaItem, presentations.quota);
-    this.applyPresentation(this.workspaceItem, presentations.workspace);
+    this.applyPresentation(presentation);
   }
 
-  private applyPresentation(
-    item: vscode.StatusBarItem,
-    pres: StatusBarItemPresentation,
-  ): void {
+  private applyPresentation(pres: StatusBarPresentation): void {
     if (!pres.visible) {
-      item.hide();
+      this.item.hide();
       return;
     }
 
-    item.text = pres.text;
-    item.color = pres.color;
-    item.backgroundColor = pres.backgroundColorId
+    this.item.text = pres.text;
+    this.item.color = pres.color;
+    this.item.backgroundColor = pres.backgroundColorId
       ? new vscode.ThemeColor(pres.backgroundColorId)
       : undefined;
 
     const tooltip = new vscode.MarkdownString(pres.tooltipMarkdown);
     tooltip.isTrusted = false;
-    item.tooltip = tooltip;
+    this.item.tooltip = tooltip;
 
-    item.show();
+    this.item.show();
   }
 }
