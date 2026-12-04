@@ -1,0 +1,126 @@
+# AIStatus for Antigravity
+
+Compact dark-mode sidebar companion for Antigravity quota limits, active chat context, live activity & thinks, sound/desktop alerts, and an active-project Markdown previewer.
+
+---
+
+## Features
+
+- **Quota Limits**
+  - Dedicated `Gemini` and `Claude` model-group tabs with **Daily** and **Weekly** progress meters and reset countdowns.
+  - Status Bar quota summary pill with hover tooltip and one-click sidebar focus.
+  - Configurable warning and critical remaining-quota thresholds.
+- **Active Chat Context & Recent-Chat Switcher**
+  - Live context token usage meter, active chat title, and selected model indicator.
+  - Quick refresh action and workspace-aware recent-chat switching with click-to-route navigation.
+- **Live Activity & Thinks + Subagents**
+  - Real-time step stream for agent actions and reasoning updates.
+  - Collapsible **Subagents** dropdown to monitor active and completed subagent runs.
+  - Inline **"Only this project"** workspace filter and resizable panel height.
+- **Split Sound Alerts & macOS Native Notifications**
+  - Distinct Web Audio chime presets for **Task Finished** (`chime-subtle`, `bell-soft`, `pop-playful`, `ping-crisp`) and **Question / Approval** waiting-for-input alerts.
+  - Master volume control (`0–100%`) with optional **Volume Boost** up to `300%` (soft-limited).
+  - Flexible notification delivery via **VS Code**, **macOS Native**, or **Both**, with unfocused-window gating and a toggle to suppress finish alerts on subagents.
+  - Sticky, collapsible **`ALERTS & SOUND`** footer panel for quick toggles and sound testing.
+- **Active Project MD Previewer**
+  - Pin any workspace `.md` or text file directly from the Explorer context menu or Command Palette.
+  - Live reload on save, scroll position persistence, and resizable height inside the sidebar.
+
+---
+
+## Requirements & Installation
+
+### Requirements
+
+- **Antigravity IDE** or **Visual Studio Code** `^1.90.0`
+- A local Antigravity session running on the same machine for live quota, chat, and activity telemetry.
+- *(Optional, macOS)* [`terminal-notifier`](https://github.com/julienXX/terminal-notifier) for enhanced native banners (falls back automatically to built-in macOS `osascript`).
+
+### Install from Open VSX / Antigravity IDE
+
+1. Open the **Extensions** view (`Cmd+Shift+X` / `Ctrl+Shift+X`) in Antigravity IDE.
+2. Search for **`AIStatus for Antigravity`** or extension ID **`winlentia.aistatus-for-antigravity`**.
+3. Click **Install**.
+
+### Install from Visual Studio Code Marketplace
+
+1. Open the **Extensions** view (`Cmd+Shift+X` / `Ctrl+Shift+X`) in VS Code.
+2. Search for **`winlentia.aistatus-for-antigravity`**.
+3. Click **Install**.
+
+### Install Manually from `.vsix`
+
+```bash
+# Visual Studio Code
+code --install-extension aistatus-for-antigravity-0.1.9.vsix
+
+# Antigravity IDE
+antigravity --install-extension aistatus-for-antigravity-0.1.9.vsix
+```
+
+> **Upgrading from `antigravity-helper`?**  
+> Early users who installed the legacy `winlentia.antigravity-helper` package should uninstall `winlentia.antigravity-helper` before installing `winlentia.aistatus-for-antigravity` to avoid side-by-side duplicate sidebars and commands.
+
+---
+
+## Configuration
+
+All extension settings live under the `aiStatus.*` namespace (open via **Settings** or `AIStatus for Antigravity: Open Settings`).
+
+| Setting | Type / Values | Default | Description |
+| --- | --- | --- | --- |
+| `aiStatus.pollingIntervalSec` | `number` (`10–300`) | `30` | Quota polling interval in seconds. |
+| `aiStatus.quotaWarningThresholdPct` | `number` (`50–95`) | `80` | Quota usage percentage threshold for visual warning highlights (synced with remaining warning threshold). |
+| `aiStatus.quotaWarningThreshold` | `number` (`5–50`) | `20` | Remaining quota percentage threshold for warning alerts. |
+| `aiStatus.quotaCriticalThreshold` | `number` (`1–30`) | `10` | Remaining quota percentage threshold for critical alerts. |
+| `aiStatus.notifyOnTaskComplete` | `boolean` | `true` | Trigger notifications and/or sound alerts when Antigravity finishes a task and awaits input. |
+| `aiStatus.disableFinishAlertOnSubagents` | `boolean` | `false` | Disable task-finished sound alerts and desktop notifications when a subagent completes its task. |
+| `aiStatus.activityCurrentWorkspaceOnly` | `boolean` | `true` | Only show Activity & Thinks, Active Chat, Subagents, and task alerts for the currently open workspace folder. |
+| `aiStatus.notifyOnLowQuota` | `boolean` | `true` | Trigger notifications and/or sound alerts when remaining quota crosses warning or critical thresholds. |
+| `aiStatus.desktopNotifications` | `boolean` | `true` | Enable VS Code desktop notifications for task completion and quota warnings. |
+| `aiStatus.soundAlerts` | `boolean` | `true` | Enable Web Audio sound alerts. |
+| `aiStatus.soundPreset` | `chime-subtle` \| `bell-soft` \| `pop-playful` \| `ping-crisp` | `"chime-subtle"` | Sound preset for **Task Finished** alert chimes. |
+| `aiStatus.soundPresetInput` | `chime-subtle` \| `bell-soft` \| `pop-playful` \| `ping-crisp` | `"ping-crisp"` | Sound preset for **Question / Approval** (waiting for input) alert chimes. |
+| `aiStatus.soundVolumePct` | `number` (`0–300`) | `100` | Master volume percentage for Web Audio sound alerts (`0–100%`, or up to `300%` when Boost is enabled). |
+| `aiStatus.soundVolumeBoost` | `boolean` | `false` | Allow boosting Web Audio sound alert volume above `100%` up to `300%` with soft limiting. |
+| `aiStatus.notificationChannel` | `vscode` \| `native` \| `both` | `"both"` | Desktop notification delivery channel (`VS Code Only`, `macOS Native`, or `Both`). |
+| `aiStatus.nativeNotificationsOnlyWhenUnfocused` | `boolean` | `true` | When enabled, native OS notifications only fire while the VS Code / Antigravity window is unfocused. |
+| `aiStatus.themeMode` | `auto` \| `light` \| `dark` | `"dark"` | **Deprecated:** AIStatus for Antigravity renders exclusively in dark mode; kept for backwards compatibility and has no effect. |
+
+### Available Commands
+
+- `AIStatus for Antigravity: Refresh` (`aiStatus.refresh`)
+- `AIStatus for Antigravity: Open Settings` (`aiStatus.openSettings`)
+- `AIStatus for Antigravity: Test Sound` (`aiStatus.testSound`)
+- `AIStatus for Antigravity: Select File for MD Previewer` (`aiStatus.selectPreviewFile`)
+- `AIStatus for Antigravity: Pin in MD Previewer` (`aiStatus.pinPreviewFile`)
+
+---
+
+## Privacy & Security
+
+AIStatus for Antigravity is designed for **100% local, read-only telemetry**:
+
+- **Zero external network requests & zero telemetry:** The extension makes no outbound internet connections and collects or transmits no usage analytics.
+- **Loopback-only local server communication:** Communicates strictly with Antigravity's local loopback language server (`127.0.0.1`), discovered via standard OS process and port queries (`ps` / `lsof` on macOS and Linux; PowerShell / `netstat` on Windows).
+- **Read-only local metadata, zero credentials:** Reads local Antigravity metadata under `~/.gemini/antigravity/daemon` and `~/.gemini/antigravity/brain` strictly read-only to display activity and quota status. It **never** reads, stores, or transmits Google OAuth tokens or account credentials.
+- **Shell-free local notifications on macOS:** Optional native notifications invoke `terminal-notifier` (if installed) or `osascript` directly without spawning a shell.
+
+---
+
+## Acknowledgments
+
+- Thanks to [`n2ns/antigravity-panel`](https://github.com/n2ns/antigravity-panel) (Apache-2.0) for local Antigravity connection discovery research and inspiration.
+
+---
+
+## Disclaimer & Trademarks
+
+*Unofficial community extension. Not affiliated with, endorsed by, or sponsored by Google LLC. Google Antigravity™ is a trademark of Google LLC.*
+
+---
+
+## License
+
+Licensed under the **MIT License** — see [`LICENSE`](./LICENSE).  
+Third-party font and library notices are documented in [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md).

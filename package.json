@@ -1,0 +1,274 @@
+{
+  "name": "aistatus-for-antigravity",
+  "displayName": "AIStatus for Antigravity",
+  "description": "Compact dark-mode sidebar companion for Antigravity: daily & weekly quota limits, active chat context, live activity thinks, sound/desktop alerts, and MD previewer.",
+  "version": "0.1.9",
+  "publisher": "winlentia",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#131316",
+    "theme": "dark"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "antigravity",
+    "ai",
+    "quota",
+    "monitor",
+    "telemetry",
+    "notifications",
+    "status",
+    "gemini",
+    "claude"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Winlentia/aistatus-for-antigravity.git"
+  },
+  "homepage": "https://github.com/Winlentia/aistatus-for-antigravity#readme",
+  "bugs": {
+    "url": "https://github.com/Winlentia/aistatus-for-antigravity/issues"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "aiStatus",
+          "title": "AIStatus for Antigravity",
+          "icon": "media/aistatus-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "aiStatus": [
+        {
+          "type": "webview",
+          "id": "aiStatus.sidebarView",
+          "name": "AIStatus"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "aiStatus.refresh",
+        "title": "Refresh",
+        "category": "AIStatus for Antigravity"
+      },
+      {
+        "command": "aiStatus.openSettings",
+        "title": "Open Settings",
+        "category": "AIStatus for Antigravity"
+      },
+      {
+        "command": "aiStatus.testSound",
+        "title": "Test Sound",
+        "category": "AIStatus for Antigravity"
+      },
+      {
+        "command": "aiStatus.selectPreviewFile",
+        "title": "Select File for MD Previewer",
+        "category": "AIStatus for Antigravity"
+      },
+      {
+        "command": "aiStatus.pinPreviewFile",
+        "title": "Pin in MD Previewer",
+        "category": "AIStatus for Antigravity"
+      }
+    ],
+    "menus": {
+      "explorer/context": [
+        {
+          "command": "aiStatus.pinPreviewFile",
+          "when": "!explorerResourceIsFolder",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "AIStatus for Antigravity",
+      "properties": {
+        "aiStatus.pollingIntervalSec": {
+          "type": "number",
+          "default": 30,
+          "minimum": 10,
+          "maximum": 300,
+          "description": "Quota polling interval in seconds (10–300)."
+        },
+        "aiStatus.quotaWarningThresholdPct": {
+          "type": "number",
+          "default": 80,
+          "minimum": 50,
+          "maximum": 95,
+          "description": "Quota usage percentage threshold for visual warning highlights (synced with remaining warning threshold)."
+        },
+        "aiStatus.quotaWarningThreshold": {
+          "type": "number",
+          "default": 20,
+          "minimum": 5,
+          "maximum": 50,
+          "description": "Remaining quota percentage threshold for warning alerts (5–50%)."
+        },
+        "aiStatus.quotaCriticalThreshold": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "maximum": 30,
+          "description": "Remaining quota percentage threshold for critical alerts (1–30%)."
+        },
+        "aiStatus.notifyOnTaskComplete": {
+          "type": "boolean",
+          "default": true,
+          "description": "Trigger notifications and/or sound alerts when Antigravity finishes a task and awaits input."
+        },
+        "aiStatus.disableFinishAlertOnSubagents": {
+          "type": "boolean",
+          "default": false,
+          "description": "Disable task-finished sound alerts and desktop notifications when a subagent completes its task."
+        },
+        "aiStatus.activityCurrentWorkspaceOnly": {
+          "type": "boolean",
+          "default": true,
+          "description": "When enabled, only show Activity & Thinks, Active Chat, Subagents, and task alerts for the currently open workspace folder."
+        },
+        "aiStatus.notifyOnLowQuota": {
+          "type": "boolean",
+          "default": true,
+          "description": "Trigger notifications and/or sound alerts when remaining quota crosses warning or critical thresholds."
+        },
+        "aiStatus.desktopNotifications": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable VS Code desktop notifications for task completion and quota warnings."
+        },
+        "aiStatus.soundAlerts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable Web Audio sound alerts."
+        },
+        "aiStatus.soundPreset": {
+          "type": "string",
+          "enum": [
+            "chime-subtle",
+            "bell-soft",
+            "pop-playful",
+            "ping-crisp"
+          ],
+          "enumDescriptions": [
+            "Chime (Subtle) — warm two-note major-third sine/triangle chime",
+            "Bell (Soft) — gentle harmonic bell decay",
+            "Pop (Playful) — crisp ascending bubble pop",
+            "Ping (Crisp) — short high-clarity notification ping"
+          ],
+          "default": "chime-subtle",
+          "description": "Sound preset for Task Finished alert chimes."
+        },
+        "aiStatus.soundPresetInput": {
+          "type": "string",
+          "enum": [
+            "chime-subtle",
+            "bell-soft",
+            "pop-playful",
+            "ping-crisp"
+          ],
+          "enumDescriptions": [
+            "Chime (Subtle) — warm two-note major-third sine/triangle chime",
+            "Bell (Soft) — gentle harmonic bell decay",
+            "Pop (Playful) — crisp ascending bubble pop",
+            "Ping (Crisp) — short high-clarity notification ping"
+          ],
+          "default": "ping-crisp",
+          "description": "Sound preset for Question / Approval (waiting for input) alert chimes."
+        },
+        "aiStatus.soundVolumePct": {
+          "type": "number",
+          "default": 100,
+          "minimum": 0,
+          "maximum": 300,
+          "description": "Master volume percentage for Web Audio sound alerts (0–100%, or up to 300% when Boost is enabled)."
+        },
+        "aiStatus.soundVolumeBoost": {
+          "type": "boolean",
+          "default": false,
+          "description": "Allow boosting Web Audio sound alert volume above 100% up to 300% with soft limiting."
+        },
+        "aiStatus.notificationChannel": {
+          "type": "string",
+          "enum": [
+            "vscode",
+            "native",
+            "both"
+          ],
+          "enumDescriptions": [
+            "VS Code Only — show notifications inside VS Code only",
+            "macOS Native — send native macOS notification banners only",
+            "Both — show VS Code notifications and native macOS banners"
+          ],
+          "default": "both",
+          "description": "Desktop notification delivery channel (VS Code, macOS Native, or Both)."
+        },
+        "aiStatus.nativeNotificationsOnlyWhenUnfocused": {
+          "type": "boolean",
+          "default": true,
+          "description": "When enabled, native OS notifications only fire while the VS Code / Antigravity window is unfocused."
+        },
+        "aiStatus.themeMode": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "light",
+            "dark"
+          ],
+          "default": "dark",
+          "description": "Deprecated: AIStatus for Antigravity renders exclusively in dark mode.",
+          "deprecationMessage": "AIStatus for Antigravity now uses a dark-only theme; this setting is kept for backwards compatibility and has no effect."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build:extension": "node esbuild.config.mjs",
+    "build:webview": "vite build",
+    "build": "npm run build:extension && npm run build:webview",
+    "watch:extension": "node esbuild.config.mjs --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.webview.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "package": "npx @vscode/vsce package",
+    "build:install": "bash ./scripts/build-and-install.sh"
+  },
+  "dependencies": {
+    "@fontsource/nunito-sans": "^5.3.0",
+    "@fontsource/red-hat-mono": "^5.3.0",
+    "lucide-react": "^1.86.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "esbuild": "^0.24.2",
+    "eslint": "^9.18.0",
+    "eslint-plugin-react-hooks": "^5.1.0",
+    "globals": "^15.14.0",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vite": "^6.0.7",
+    "vitest": "^3.0.4"
+  }
+}

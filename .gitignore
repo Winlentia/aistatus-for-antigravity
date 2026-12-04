@@ -1,0 +1,9 @@
+node_modules/
+dist/
+production-builds/
+coverage/
+*.vsix
+*.log
+.DS_Store
+.vscode-test/
+winai/

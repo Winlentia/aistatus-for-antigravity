@@ -1,0 +1,440 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  type AlertSettings,
+  type ExtensionState,
+  type ProviderId,
+  type SoundPreset,
+  createInitialExtensionState,
+} from '../shared/types';
+import { ActiveChatCard } from './components/ActiveChatCard';
+import { ActivityThinksCard } from './components/ActivityThinksCard';
+import { AlertsSoundCard } from './components/AlertsSoundCard';
+import { DisconnectedState } from './components/DisconnectedState';
+import { HeaderBar } from './components/HeaderBar';
+import { LimitsCard } from './components/LimitsCard';
+import { MdPreviewCard } from './components/MdPreviewCard';
+import { SettingsView } from './components/SettingsView';
+import { useThemeMode } from './hooks/useThemeMode';
+import {
+  patchPersistedWebviewState,
+  readPersistedLayoutState,
+} from './utils/layoutPersistence';
+import { soundEngine } from './utils/soundEngine';
+import { getVsCodeApi, onHostMessage, postToHost } from './vscodeApi';
+
+const REFRESH_FEEDBACK_TIMEOUT_MS = 600;
+
+function isPersistedStateRecord(
+  value: unknown,
+): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readPersistedProvider(): ProviderId | null {
+  const persisted = getVsCodeApi().getState();
+  if (!isPersistedStateRecord(persisted)) {
+    return null;
+  }
+  const candidate = persisted.selectedProvider;
+  return candidate === 'gemini' || candidate === 'claude' ? candidate : null;
+}
+
+function getEffectiveSoundVolumePct(settings: AlertSettings): number {
+  const maxPct = settings.soundVolumeBoost ? 300 : 100;
+  const raw = Number.isFinite(settings.soundVolumePct)
+    ? settings.soundVolumePct
+    : 100;
+  return Math.min(maxPct, Math.max(0, Math.round(raw)));
+}
+
+export function App() {
+  const [state, setState] = useState<ExtensionState>(() => {
+    const initialState = createInitialExtensionState();
+    const persistedProvider = readPersistedProvider();
+    return persistedProvider
+      ? { ...initialState, selectedProvider: persistedProvider }
+      : initialState;
+  });
+  const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [isRefreshingChat, setIsRefreshingChat] = useState<boolean>(false);
+  const [showSettings, setShowSettings] = useState<boolean>(false);
+  const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
+  const [activityFeedHeight, setActivityFeedHeight] = useState<number>(
+    () => readPersistedLayoutState().activityFeedHeight,
+  );
+  const [mdPreviewHeight, setMdPreviewHeight] = useState<number>(
+    () => readPersistedLayoutState().mdPreviewHeight,
+  );
+  const [alertsCollapsed, setAlertsCollapsed] = useState<boolean>(
+    () => readPersistedLayoutState().alertsCollapsed,
+  );
+  const refreshTimerRef = useRef<number | null>(null);
+  const chatRefreshTimerRef = useRef<number | null>(null);
+  const soundVolumeRef = useRef<number>(
+    getEffectiveSoundVolumePct(state.settings),
+  );
+  soundVolumeRef.current = getEffectiveSoundVolumePct(state.settings);
+
+  useThemeMode(state.settings.themeMode);
+
+  useEffect(() => {
+    const clearRefreshTimer = (): void => {
+      if (refreshTimerRef.current !== null) {
+        window.clearTimeout(refreshTimerRef.current);
+        refreshTimerRef.current = null;
+      }
+    };
+
+    const clearChatRefreshTimer = (): void => {
+      if (chatRefreshTimerRef.current !== null) {
+        window.clearTimeout(chatRefreshTimerRef.current);
+        chatRefreshTimerRef.current = null;
+      }
+    };
+
+    const handleUserGestureUnlock = (): void => {
+      void soundEngine.unlock().then((unlocked) => {
+        if (unlocked) {
+          setAudioBlocked(false);
+        }
+      });
+    };
+
+    window.addEventListener('pointerdown', handleUserGestureUnlock, {
+      passive: true,
+    });
+    window.addEventListener('keydown', handleUserGestureUnlock, {
+      passive: true,
+    });
+
+    const unsubscribe = onHostMessage((message) => {
+      switch (message.type) {
+        case 'state:update':
+          setState({
+            ...message.payload,
+            recentChats: message.payload.recentChats ?? [],
+            pinnedCascadeId: message.payload.pinnedCascadeId ?? null,
+            subagents: message.payload.subagents ?? [],
+          });
+          clearRefreshTimer();
+          clearChatRefreshTimer();
+          setIsRefreshing(false);
+          setIsRefreshingChat(false);
+          break;
+        case 'ui:openSettings':
+          setShowSettings(true);
+          break;
+        case 'sound:play':
+          void soundEngine
+            .play(message.payload.preset, soundVolumeRef.current)
+            .then((result) => {
+              if (result.blocked) {
+                setAudioBlocked(true);
+              } else if (result.played) {
+                setAudioBlocked(false);
+              }
+            });
+          break;
+        case 'mdPreview:update':
+          setState((prev) => ({ ...prev, mdPreview: message.payload }));
+          break;
+      }
+    });
+
+    postToHost({ type: 'webview:ready' });
+
+    const persistedProvider = readPersistedProvider();
+    if (persistedProvider !== null) {
+      postToHost({
+        type: 'provider:select',
+        payload: { provider: persistedProvider },
+      });
+    }
+
+    return () => {
+      clearRefreshTimer();
+      clearChatRefreshTimer();
+      window.removeEventListener('pointerdown', handleUserGestureUnlock);
+      window.removeEventListener('keydown', handleUserGestureUnlock);
+      unsubscribe();
+      soundEngine.dispose();
+    };
+  }, []);
+
+  const handleRefresh = (): void => {
+    if (refreshTimerRef.current !== null) {
+      window.clearTimeout(refreshTimerRef.current);
+    }
+    setIsRefreshing(true);
+    refreshTimerRef.current = window.setTimeout(() => {
+      refreshTimerRef.current = null;
+      setIsRefreshing(false);
+    }, REFRESH_FEEDBACK_TIMEOUT_MS);
+
+    postToHost({ type: 'action:refresh' });
+  };
+
+  const handleToggleSettings = (): void => {
+    setShowSettings((prev) => !prev);
+  };
+
+  const handleOpenVscodeSettings = (): void => {
+    postToHost({ type: 'action:openVscodeSettings' });
+  };
+
+  const handleUpdateSettings = (patch: Partial<AlertSettings>): void => {
+    const normalizedPatch: Partial<AlertSettings> = { ...patch };
+
+    if (
+      normalizedPatch.quotaWarningThreshold !== undefined &&
+      normalizedPatch.quotaWarningThresholdPct === undefined
+    ) {
+      normalizedPatch.quotaWarningThresholdPct =
+        100 - normalizedPatch.quotaWarningThreshold;
+    }
+
+    if (
+      normalizedPatch.soundVolumeBoost === false &&
+      normalizedPatch.soundVolumePct === undefined &&
+      state.settings.soundVolumePct > 100
+    ) {
+      normalizedPatch.soundVolumePct = 100;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        ...normalizedPatch,
+      },
+    }));
+
+    postToHost({ type: 'settings:update', payload: normalizedPatch });
+  };
+
+  const handleTestSound = (preset: SoundPreset): void => {
+    void soundEngine
+      .play(preset, getEffectiveSoundVolumePct(state.settings))
+      .then((result) => {
+        if (result.blocked) {
+          setAudioBlocked(true);
+        } else if (result.played) {
+          setAudioBlocked(false);
+        }
+      });
+  };
+
+  const handleSelectProvider = (provider: ProviderId): void => {
+    setState((prev) => ({
+      ...prev,
+      selectedProvider: provider,
+    }));
+
+    patchPersistedWebviewState({ selectedProvider: provider });
+
+    postToHost({ type: 'provider:select', payload: { provider } });
+  };
+
+  const handleActivityHeightCommit = (height: number): void => {
+    setActivityFeedHeight(height);
+    patchPersistedWebviewState({ activityFeedHeight: height });
+  };
+
+  const handleMdPreviewHeightCommit = (height: number): void => {
+    setMdPreviewHeight(height);
+    patchPersistedWebviewState({ mdPreviewHeight: height });
+  };
+
+  const handleToggleAlertsCollapse = (collapsed: boolean): void => {
+    setAlertsCollapsed(collapsed);
+    patchPersistedWebviewState({ alertsCollapsed: collapsed });
+  };
+
+  const handleSelectPreviewFile = (): void => {
+    postToHost({ type: 'mdPreview:selectFile' });
+  };
+
+  const handleClearPreviewFile = (): void => {
+    postToHost({ type: 'mdPreview:clearFile' });
+  };
+
+  const handleOpenPreviewInEditor = (): void => {
+    postToHost({ type: 'mdPreview:openInEditor' });
+  };
+
+  const handleTogglePreviewCollapse = (collapsed: boolean): void => {
+    setState((prev) => ({
+      ...prev,
+      mdPreview: {
+        ...prev.mdPreview,
+        collapsed,
+      },
+    }));
+    postToHost({
+      type: 'mdPreview:setCollapsed',
+      payload: { collapsed },
+    });
+  };
+
+  const handlePreviewScrollTopChange = (scrollTop: number): void => {
+    postToHost({
+      type: 'mdPreview:setScrollTop',
+      payload: { scrollTop },
+    });
+  };
+
+  const handleOpenChat = (cascadeId?: string): void => {
+    postToHost(
+      cascadeId
+        ? { type: 'chat:open', payload: { cascadeId } }
+        : { type: 'chat:open' },
+    );
+  };
+
+  const handleRefreshChat = (): void => {
+    if (chatRefreshTimerRef.current !== null) {
+      window.clearTimeout(chatRefreshTimerRef.current);
+    }
+    setIsRefreshingChat(true);
+    chatRefreshTimerRef.current = window.setTimeout(() => {
+      chatRefreshTimerRef.current = null;
+      setIsRefreshingChat(false);
+    }, REFRESH_FEEDBACK_TIMEOUT_MS);
+
+    postToHost({ type: 'chat:refresh' });
+  };
+
+  const handleSelectChat = (cascadeId: string | null): void => {
+    postToHost({ type: 'chat:select', payload: { cascadeId } });
+  };
+
+  const mdPreviewCard = (
+    <MdPreviewCard
+      preview={state.mdPreview}
+      viewportHeight={mdPreviewHeight}
+      onViewportHeightChange={setMdPreviewHeight}
+      onViewportHeightCommit={handleMdPreviewHeightCommit}
+      onSelectFile={handleSelectPreviewFile}
+      onClearFile={handleClearPreviewFile}
+      onOpenInEditor={handleOpenPreviewInEditor}
+      onToggleCollapse={handleTogglePreviewCollapse}
+      onScrollTopChange={handlePreviewScrollTopChange}
+    />
+  );
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100vh',
+        width: '100%',
+        minWidth: 0,
+        overflow: 'hidden',
+        backgroundColor: 'var(--color-surface)',
+        color: 'var(--color-on-surface)',
+      }}
+    >
+      <HeaderBar
+        connectionStatus={state.connectionStatus}
+        agentStatus={state.agentStatus}
+        isRefreshing={isRefreshing}
+        onRefresh={handleRefresh}
+        onOpenSettings={handleToggleSettings}
+      />
+
+      <main
+        style={{
+          flex: 1,
+          minHeight: 0,
+          overflowY: 'auto',
+          overflowX: 'hidden',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-md)',
+          padding: 'var(--space-md)',
+          width: '100%',
+          minWidth: 0,
+        }}
+      >
+        {showSettings ? (
+          <SettingsView
+            settings={state.settings}
+            onUpdateSettings={handleUpdateSettings}
+            onClose={() => setShowSettings(false)}
+            onOpenVscodeSettings={handleOpenVscodeSettings}
+          />
+        ) : state.connectionStatus !== 'connected' ? (
+          <>
+            <DisconnectedState
+              status={state.connectionStatus}
+              message={state.connectionMessage}
+              onRetry={handleRefresh}
+              onOpenSettings={() => setShowSettings(true)}
+            />
+            {mdPreviewCard}
+          </>
+        ) : (
+          <>
+            <LimitsCard
+              selectedProvider={state.selectedProvider}
+              limits={state.limits}
+              warningThresholdPct={state.settings.quotaWarningThresholdPct}
+              onSelectProvider={handleSelectProvider}
+            />
+
+            <ActiveChatCard
+              activeChat={state.activeChat}
+              recentChats={state.recentChats}
+              pinnedCascadeId={state.pinnedCascadeId}
+              isRefreshing={isRefreshingChat}
+              onOpenChat={handleOpenChat}
+              onRefreshChat={handleRefreshChat}
+              onSelectChat={handleSelectChat}
+            />
+
+            <ActivityThinksCard
+              agentStatus={state.agentStatus}
+              activities={state.activities}
+              subagents={state.subagents}
+              currentWorkspaceOnly={state.settings.activityCurrentWorkspaceOnly}
+              onToggleCurrentWorkspaceOnly={(enabled) =>
+                handleUpdateSettings({ activityCurrentWorkspaceOnly: enabled })
+              }
+              feedHeight={activityFeedHeight}
+              onFeedHeightChange={setActivityFeedHeight}
+              onFeedHeightCommit={handleActivityHeightCommit}
+              onOpenChat={handleOpenChat}
+            />
+
+            {mdPreviewCard}
+          </>
+        )}
+      </main>
+
+      {!showSettings && state.connectionStatus === 'connected' && (
+        <div
+          data-testid="alerts-sticky-dock"
+          style={{
+            flexShrink: 0,
+            backgroundColor: 'var(--color-surface)',
+            borderTop: '1px solid var(--color-border-subtle)',
+            padding: 'var(--space-sm) var(--space-md) var(--space-md)',
+            maxHeight: '50vh',
+            overflowY: 'auto',
+            zIndex: 10,
+          }}
+        >
+          <AlertsSoundCard
+            settings={state.settings}
+            audioBlocked={audioBlocked}
+            collapsed={alertsCollapsed}
+            onToggleCollapse={handleToggleAlertsCollapse}
+            onUpdateSettings={handleUpdateSettings}
+            onTestSound={handleTestSound}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
