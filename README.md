@@ -4,6 +4,54 @@ Compact dark-mode sidebar companion for Antigravity quota limits, active chat co
 
 ---
 
+## Screenshots
+
+### Main Sidebar Dashboard
+
+Monitor **Daily & Weekly** `Gemini` / `Claude` quota limits with reset countdowns, track **Active Chat** model and context usage, follow real-time **Activity & Thinks** steps, and keep a pinned **MD Previewer** file open right in the sidebar.
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="media/screenshots/dashboard-overview.png" alt="AIStatus main sidebar dashboard overview" width="320" /><br />
+      <sub><strong>Dashboard Overview</strong> — Quota limits, active chat context meter, file-read activity stream, and pinned Markdown previewer.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="media/screenshots/dashboard-live-activity.png" alt="AIStatus live activity and thinks updates" width="320" /><br />
+      <sub><strong>Live Activity &amp; Context Updates</strong> — Real-time thinking steps, command execution logs, and updating context window usage.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top">
+      <img src="media/screenshots/dashboard-subagents.png" alt="AIStatus active subagents dropdown" width="320" /><br />
+      <sub><strong>Active Subagents Tracking</strong> — Auto-expanded <code>SUBAGENTS</code> dropdown showing 3 concurrent subagents with model pills and live thinking status alongside the root chat feed.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="media/screenshots/dashboard-needs-input.jpg" alt="AIStatus waiting for input or approval state" width="320" /><br />
+      <sub><strong>Needs Input / Approval State</strong> — Highlighted <code>Needs Input</code> pill and <em>Waiting for your input or approval</em> banner triggered when Antigravity asks a question or awaits confirmation.</sub>
+    </td>
+  </tr>
+</table>
+
+### Alerts, Sound Controls & In-Panel Settings
+
+Quickly toggle desktop/sound notifications, adjust master volume (with optional **300% Boost**), test separate **Finished** and **Needs Input** chimes, or customize polling, workspace scope, alert triggers, and macOS native notification channels without leaving the sidebar.
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="media/screenshots/alerts-sound.png" alt="Alerts and Sound expanded panel" width="340" /><br />
+      <sub><strong>Alerts &amp; Sound Panel</strong> — Sticky bottom drawer with notification toggles, 300% volume boost, and split Finished / Needs Input sound presets.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="media/screenshots/settings-view.png" alt="In-panel Settings view" width="320" /><br />
+      <sub><strong>In-Panel Settings</strong> — Polling interval, warning/critical thresholds, current-project scope, alert triggers, and macOS native notification options.</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Features
 
 - **Quota Limits**
