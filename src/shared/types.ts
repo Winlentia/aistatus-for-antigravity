@@ -264,7 +264,21 @@ export interface AlertSettings {
   pollingIntervalSec: number;
   quotaWarningThresholdPct: number;
   themeMode: ThemeMode;
+  statusBarShowConnection: boolean;
+  statusBarShowActivity: boolean;
+  statusBarShowContext: boolean;
+  statusBarShowQuota: boolean;
+  statusBarShowWorkspace: boolean;
 }
+
+export type StatusBarVisibilitySettings = Pick<
+  AlertSettings,
+  | 'statusBarShowConnection'
+  | 'statusBarShowActivity'
+  | 'statusBarShowContext'
+  | 'statusBarShowQuota'
+  | 'statusBarShowWorkspace'
+>;
 
 export type ExtensionSettings = AlertSettings;
 
@@ -309,6 +323,11 @@ export function createDefaultAlertSettings(
     pollingIntervalSec: 30,
     quotaWarningThresholdPct,
     themeMode: 'auto',
+    statusBarShowConnection: true,
+    statusBarShowActivity: true,
+    statusBarShowContext: true,
+    statusBarShowQuota: true,
+    statusBarShowWorkspace: true,
     ...overrides,
   };
 }

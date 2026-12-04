@@ -6,6 +6,7 @@ import {
   type ExtensionSettings,
   type ExtensionState,
   type MdPreviewState,
+  type ProviderId,
   type SoundPreset,
   createInitialExtensionState,
 } from '../shared/types';
@@ -25,6 +26,7 @@ export interface SidebarViewProviderOptions {
   mdPreviewService?: MdPreviewService;
   onRefreshRequested?: () => Promise<void> | void;
   onPollingIntervalChanged?: (intervalSec: number) => void;
+  onProviderChanged?: (provider: ProviderId) => void;
   onOpenChatRequested?: (cascadeId?: string) => Promise<void> | void;
   onRefreshChatRequested?: () => Promise<void> | void;
   onSelectChatRequested?: (cascadeId: string | null) => Promise<void> | void;
@@ -48,7 +50,12 @@ function areSettingsEqual(a: ExtensionSettings, b: ExtensionSettings): boolean {
     a.quotaCriticalThreshold === b.quotaCriticalThreshold &&
     a.pollingIntervalSec === b.pollingIntervalSec &&
     a.quotaWarningThresholdPct === b.quotaWarningThresholdPct &&
-    a.themeMode === b.themeMode
+    a.themeMode === b.themeMode &&
+    a.statusBarShowConnection === b.statusBarShowConnection &&
+    a.statusBarShowActivity === b.statusBarShowActivity &&
+    a.statusBarShowContext === b.statusBarShowContext &&
+    a.statusBarShowQuota === b.statusBarShowQuota &&
+    a.statusBarShowWorkspace === b.statusBarShowWorkspace
   );
 }
 
@@ -65,6 +72,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   private readonly ownsMdPreviewService: boolean;
   private onRefreshRequested?: () => Promise<void> | void;
   private onPollingIntervalChanged?: (intervalSec: number) => void;
+  private onProviderChanged?: (provider: ProviderId) => void;
   private onOpenChatRequested?: (cascadeId?: string) => Promise<void> | void;
   private onRefreshChatRequested?: () => Promise<void> | void;
   private onSelectChatRequested?: (cascadeId: string | null) => Promise<void> | void;
@@ -90,6 +98,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       });
     this.onRefreshRequested = options.onRefreshRequested;
     this.onPollingIntervalChanged = options.onPollingIntervalChanged;
+    this.onProviderChanged = options.onProviderChanged;
     this.onOpenChatRequested = options.onOpenChatRequested;
     this.onRefreshChatRequested = options.onRefreshChatRequested;
     this.onSelectChatRequested = options.onSelectChatRequested;
@@ -109,6 +118,16 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     handler: ((intervalSec: number) => void) | undefined,
   ): void {
     this.onPollingIntervalChanged = handler;
+  }
+
+  public setOnProviderChanged(
+    handler: ((provider: ProviderId) => void) | undefined,
+  ): void {
+    this.onProviderChanged = handler;
+  }
+
+  public getSelectedProvider(): ProviderId {
+    return this.state.selectedProvider;
   }
 
   public setOnOpenChatRequested(
@@ -357,11 +376,15 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
         break;
       }
       case 'provider:select': {
+        const prevProvider = this.state.selectedProvider;
         this.state = {
           ...this.state,
           selectedProvider: raw.payload.provider,
         };
         this.pushState();
+        if (raw.payload.provider !== prevProvider) {
+          this.onProviderChanged?.(raw.payload.provider);
+        }
         break;
       }
       case 'settings:update': {

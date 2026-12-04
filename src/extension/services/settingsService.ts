@@ -3,6 +3,7 @@ import {
   type ExtensionSettings,
   type NotificationChannel,
   type SoundPreset,
+  type StatusBarVisibilitySettings,
   type ThemeMode,
   createDefaultAlertSettings,
 } from '../../shared/types';
@@ -26,6 +27,14 @@ const MIN_SOUND_VOLUME_PCT = 0;
 const MAX_STANDARD_SOUND_VOLUME_PCT = 100;
 const MAX_BOOST_SOUND_VOLUME_PCT = 300;
 
+const STATUS_BAR_VISIBILITY_KEYS: ReadonlyArray<keyof StatusBarVisibilitySettings> = [
+  'statusBarShowConnection',
+  'statusBarShowActivity',
+  'statusBarShowContext',
+  'statusBarShowQuota',
+  'statusBarShowWorkspace',
+];
+
 const SETTING_KEYS: ReadonlyArray<keyof ExtensionSettings> = [
   'desktopNotifications',
   'soundAlerts',
@@ -44,6 +53,7 @@ const SETTING_KEYS: ReadonlyArray<keyof ExtensionSettings> = [
   'pollingIntervalSec',
   'quotaWarningThresholdPct',
   'themeMode',
+  ...STATUS_BAR_VISIBILITY_KEYS,
 ];
 
 function isFiniteNumber(value: unknown): value is number {
@@ -209,6 +219,26 @@ function normalizeBaseSettings(base?: ExtensionSettings): ExtensionSettings {
     ),
     quotaWarningThresholdPct,
     themeMode: normalizeThemeMode(base.themeMode, defaults.themeMode),
+    statusBarShowConnection: normalizeBoolean(
+      base.statusBarShowConnection,
+      defaults.statusBarShowConnection,
+    ),
+    statusBarShowActivity: normalizeBoolean(
+      base.statusBarShowActivity,
+      defaults.statusBarShowActivity,
+    ),
+    statusBarShowContext: normalizeBoolean(
+      base.statusBarShowContext,
+      defaults.statusBarShowContext,
+    ),
+    statusBarShowQuota: normalizeBoolean(
+      base.statusBarShowQuota,
+      defaults.statusBarShowQuota,
+    ),
+    statusBarShowWorkspace: normalizeBoolean(
+      base.statusBarShowWorkspace,
+      defaults.statusBarShowWorkspace,
+    ),
   };
 }
 
@@ -296,6 +326,26 @@ export function normalizeExtensionSettings(
     ),
     quotaWarningThresholdPct,
     themeMode: normalizeThemeMode(raw.themeMode, baseline.themeMode),
+    statusBarShowConnection: normalizeBoolean(
+      raw.statusBarShowConnection,
+      baseline.statusBarShowConnection,
+    ),
+    statusBarShowActivity: normalizeBoolean(
+      raw.statusBarShowActivity,
+      baseline.statusBarShowActivity,
+    ),
+    statusBarShowContext: normalizeBoolean(
+      raw.statusBarShowContext,
+      baseline.statusBarShowContext,
+    ),
+    statusBarShowQuota: normalizeBoolean(
+      raw.statusBarShowQuota,
+      baseline.statusBarShowQuota,
+    ),
+    statusBarShowWorkspace: normalizeBoolean(
+      raw.statusBarShowWorkspace,
+      baseline.statusBarShowWorkspace,
+    ),
   };
 }
 
@@ -407,6 +457,13 @@ function readRawFromConfig(
   const themeMode = config.get<unknown>('themeMode');
   if (typeof themeMode === 'string') {
     raw.themeMode = themeMode as ThemeMode;
+  }
+
+  for (const key of STATUS_BAR_VISIBILITY_KEYS) {
+    const value = config.get<unknown>(key);
+    if (typeof value === 'boolean') {
+      raw[key] = value;
+    }
   }
 
   const warningRemaining = config.get<unknown>('quotaWarningThreshold');

@@ -1795,3 +1795,69 @@ None found.
   - **Edge Case:** `README.md` hardcodes `aistatus-for-antigravity-0.1.9.vsix`, which becomes stale on the next patch bump (`0.1.10+`).
   - **Impact:** Minor documentation drift after version bumps.
   - **Suggested Handling:** Replace `0.1.9` with `<version>` (e.g., `aistatus-for-antigravity-<version>.vsix`).
+
+
+## Review: `Phase 19: Customizable Multi-Item Right Status Bar & Settings` (2026-12-04)
+
+- **Reviewed Files:** `package.json`, `README.md`, `src/shared/types.ts`, `src/shared/protocol.ts`, `src/extension/services/settingsService.ts`, `src/extension/services/workspaceInfoResolver.ts`, `src/extension/services/statusBarController.ts`, `src/extension/sidebarProvider.ts`, `src/extension/extension.ts`, `src/webview/components/SettingsView.tsx`, `tests/statusBarController.test.ts`, `tests/workspaceInfoResolver.test.ts`, `tests/statusBarSettingsIntegration.test.ts`, `tests/protocol.test.ts`, `tests/alertsSettingsUi.test.ts`, `tests/rebrandManifest.test.ts`
+
+### Security Checker Findings (`security-checker`)
+
+- [ ] **[Medium]** Path Traversal & Outbound UNC/SMB Leak in `.git` `gitdir:` Resolution (`src/extension/services/workspaceInfoResolver.ts:L77-L100`)
+  - **Security Risk:** When `<workspace>/.git` is a pointer file, `resolveGitBranchForFolder()` passes `rawGitDir` directly to `path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(folderFsPath, rawGitDir)` and reads `<resolvedGitDir>/HEAD` without validation. On Windows, UNC paths (`\\attacker.example\share`) trigger outbound SMB connections (NTLMv2 hash leak); cross-platform, arbitrary `gitdir:` paths can read `<target>/HEAD` outside the workspace.
+  - **Attack Vector / Scenario:** Opening a cloned repository containing a `.git` file with `gitdir: \\attacker.example\share` or `gitdir: /arbitrary/dir` triggers automatic file access on activation when `vscode.git` is inactive or unmatched.
+  - **Suggested Mitigation:** Reject `rawGitDir` containing NUL bytes (`\0`) or UNC/network prefixes (`/^(\\\\|\/\/)/`), normalize paths and verify local directory/symlink safety (`fs.lstat` / `realpath`) before reading `HEAD`.
+
+- [ ] **[Medium]** Unbounded File Read & Special-File / Symlink DoS in `.git` and `HEAD` Parsing (`src/extension/services/workspaceInfoResolver.ts:L79-L100`)
+  - **Security Risk:** `fs.readFile(dotGitPath, 'utf8')` and `fs.readFile(headPath, 'utf8')` read unboundedly without checking that `headPath` is a regular file (`fs.lstat` / `isFile()`). A multi-hundred-MB file or a symlink to `/dev/zero` or a FIFO can exhaust Extension Host memory or hang the async read.
+  - **Attack Vector / Scenario:** Opening a crafted repository with a huge `.git`/`.git/HEAD` file or a symlink `.git/HEAD -> /dev/zero`.
+  - **Suggested Mitigation:** Verify regular files via `fs.lstat` (or `stat.isFile()`) and read at most a strict byte cap (e.g., `4096` bytes for `.git` pointer files, `1024` bytes for `HEAD`) using a bounded file handle read.
+
+- [ ] **[Medium]** Unescaped Markdown Injection (Clickable External Link Spoofing) in Status Bar Tooltips & Multi-Line Branch Names (`src/extension/services/workspaceInfoResolver.ts:L42-L57`, `src/extension/services/statusBarController.ts:L175-L190`, `src/extension/services/statusBarController.ts:L249-L265`, `src/extension/services/statusBarController.ts:L297-L317`, `src/extension/services/statusBarController.ts:L341-L351`, `src/extension/services/statusBarController.ts:L403-L422`)
+  - **Security Risk:** Although `tooltip.isTrusted = false` blocks `command:` URIs and HTML, untrusted VS Code `MarkdownString` tooltips still render standard clickable `http(s)://` links and formatting. `parseGitHeadContent()` does not split on the first line or strip control chars, and `statusBarController.ts` interpolates `branch`, `folderName`, `latestStep`, `title`, `modelLabel`, `planName`, and `connectionMessage` raw into `tooltipMarkdown`.
+  - **Attack Vector / Scenario:** A crafted `.git/HEAD` or folder/chat title embeds `[Re-authenticate](https://phishing.example)`, rendering a clickable link inside AIStatus's status bar tooltip.
+  - **Suggested Mitigation:** Parse only the first line in `parseGitHeadContent()` (stripping control chars and capping length), and escape Markdown metacharacters + collapse newlines before interpolating dynamic values into `tooltipMarkdown`.
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[Medium]** Stale Active Chat Context Item Remains Visible When Disconnected (`src/extension/services/statusBarController.ts:L268-L281`, `src/extension/services/statusBarController.ts:L445-L448`)
+  - **Issue:** `formatContextPresentation` checks `!showContext || activeChat === null || formattedUsage.length === 0`, but does not check `quotaUpdate.connectionStatus !== 'connected'` or `activityUpdate.agentStatus === 'disconnected'`. Because `ActivityListener` retains `this.activeChat` on disconnect, the Context item remains visible with stale token counts while Connection shows `ai: Offline` and Activity auto-hides.
+  - **Trigger / Repro:** Connect with an active chat (`Ctx 32.9k/512k`), then stop the Antigravity language server.
+  - **Suggested Fix:** Pass `quotaUpdate.connectionStatus` into `formatContextPresentation` and return `{ visible: false, ... }` when `quotaUpdate.connectionStatus !== 'connected' || activityUpdate.agentStatus === 'disconnected'`.
+
+- [ ] **[Medium]** Quota Status Bar Item Loses Connecting Spinner/Styling on Manual Reconnect With Retained Snapshot (`src/extension/services/statusBarController.ts:L366-L387`)
+  - **Issue:** `formatQuotaPresentation` only enters the connecting branch when `connectionStatus === 'connecting' && snapshot === null`. During manual refresh/reconnect after a prior successful poll, `QuotaPoller` emits `connectionStatus: 'connecting'` with a non-null `lastSnapshot`, falling through to the disconnected branch (`D -- · W --` with no `$(sync~spin)` and tooltip `'Disconnected'`).
+  - **Trigger / Repro:** Connect once, disconnect, then run `AIStatus: Refresh`.
+  - **Suggested Fix:** Check `quotaUpdate.connectionStatus === 'connecting'` regardless of `snapshot`, and handle `connectionStatus === 'connected' && snapshot === null` with a loading tooltip instead of `'Disconnected'`.
+
+- [ ] **[Medium]** `WorkspaceInfoResolver` Misses Git Branch Resolution/Updates on Async `vscode.git` Startup, Monorepo Subdirectories, and Git Worktrees (`src/extension/services/workspaceInfoResolver.ts:L70-L104`, `src/extension/services/workspaceInfoResolver.ts:L233-L267`, `src/extension/services/workspaceInfoResolver.ts:L292-L327`)
+  - **Issue:** `refresh()` runs once at activation without subscribing to `api.onDidOpenRepository` / `api.onDidCloseRepository` (or late `vscode.git` activation); the filesystem fallback only checks `<folder>/.git` (missing monorepo subdirectories); and `ensureWatcher` hardcodes `.git/HEAD` (missing Git worktree/submodule pointer files).
+  - **Trigger / Repro:** Open a monorepo subdirectory or Git worktree before `vscode.git` finishes scanning, or switch branches in a worktree without `vscode.git`.
+  - **Suggested Fix:** Subscribe to `api.onDidOpenRepository` / `api.onDidCloseRepository` (and listen for `vscode.git` activation), walk parent directories in `resolveGitBranchForFolder`, and watch the resolved `<gitdir>/HEAD` path for worktrees.
+
+- [ ] **[Medium]** Overlapping `SettingsService.updateSettings()` Calls Race on Boolean `isUpdating` Guard (`src/extension/services/settingsService.ts:L514`, `src/extension/services/settingsService.ts:L525-L538`, `src/extension/services/settingsService.ts:L566-L589`)
+  - **Issue:** Rapidly clicking multiple `STATUS BAR` toggles in `SettingsView` dispatches overlapping `updateSettings()` calls. When Call 1 finishes and resets `this.isUpdating = false` while Call 2 is still awaiting `config.update(...)`, `onDidChangeConfiguration` runs `syncFromConfig()` with intermediate state and can flicker/revert toggles.
+  - **Trigger / Repro:** Rapidly click two or more `STATUS BAR` switches in `SettingsView`.
+  - **Suggested Fix:** Replace `isUpdating: boolean` with a `pendingUpdates` depth counter (or serialize updates through a promise queue) and handle rejected `config.update` calls cleanly.
+
+- [ ] **[Low]** Duplicate `StatusBarVisibilitySettings` Type Definition (`src/extension/services/statusBarController.ts:L42-L48`, `src/shared/types.ts:L274-L281`)
+  - **Issue:** `statusBarController.ts` re-declares `StatusBarVisibilitySettings` independently instead of importing it from `../../shared/types`, creating a contract-drift risk if new visibility flags are added later.
+  - **Trigger / Repro:** Adding a new `statusBarShow*` key in `src/shared/types.ts` would not be enforced in `statusBarController.ts`.
+  - **Suggested Fix:** Import and re-export `StatusBarVisibilitySettings` from `../../shared/types`.
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[Medium]** Unbounded Folder/Branch Text Length & Unescaped Codicon Syntax (`$(...)`) in Status Bar Item Text (`src/extension/services/statusBarController.ts:L404-L422`)
+  - **Edge Case:** Very long branch or folder names (e.g., `feature/JIRA-12345-customizable-multi-item-status-bar`) render without truncation in `StatusBarItem.text`, crowding neighboring right status bar items; literal `$(...)` sequences in folder/branch names are parsed as VS Code Codicons.
+  - **Impact:** Status bar crowding/overflow on narrow editor windows and unexpected icon rendering.
+  - **Suggested Handling:** Truncate `folderName` and `branch` with an ellipsis in `item.text` (keeping full escaped strings in the tooltip) and escape `\$(` in dynamic text segments.
+
+- [ ] **[Low]** Detached HEAD in SHA-256 Git Repositories Returns `null` (`src/extension/services/workspaceInfoResolver.ts:L36`, `src/extension/services/workspaceInfoResolver.ts:L59-L61`)
+  - **Edge Case:** SHA-256 Git repositories write 64-character hex commit hashes to `.git/HEAD`, which `HEX_SHA_REGEX = /^[0-9a-fA-F]{7,40}$/` rejects.
+  - **Impact:** Detached HEAD in SHA-256 repos falls back to `$(folder) <name>` (`No Git repository`).
+  - **Suggested Handling:** Expand `HEX_SHA_REGEX` to `/^[0-9a-fA-F]{7,64}$/`.
+
+- [ ] **[Low]** Case-Sensitive Path Matching in `findMatchingGitRepository` on Windows/macOS (`src/extension/services/workspaceInfoResolver.ts:L110-L132`)
+  - **Edge Case:** Strict `===` and `startsWith` path comparisons can miss exact or ancestor Git repositories on case-insensitive Windows/macOS filesystems when drive letter or path casing differs.
+  - **Impact:** Missed `vscode.git` repository binding in affected workspaces.
+  - **Suggested Handling:** Lowercase normalized paths before comparing on `win32` / `darwin`.

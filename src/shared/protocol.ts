@@ -251,6 +251,20 @@ function isValidPartialAlertSettings(
     return false;
   }
 
+  const statusBarVisibilityKeys = [
+    'statusBarShowConnection',
+    'statusBarShowActivity',
+    'statusBarShowContext',
+    'statusBarShowQuota',
+    'statusBarShowWorkspace',
+  ] as const;
+
+  for (const key of statusBarVisibilityKeys) {
+    if (value[key] !== undefined && typeof value[key] !== 'boolean') {
+      return false;
+    }
+  }
+
   return true;
 }
 

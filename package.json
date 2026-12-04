@@ -231,6 +231,31 @@
           "default": "dark",
           "description": "Deprecated: AIStatus for Antigravity renders exclusively in dark mode.",
           "deprecationMessage": "AIStatus for Antigravity now uses a dark-only theme; this setting is kept for backwards compatibility and has no effect."
+        },
+        "aiStatus.statusBarShowConnection": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the connection status item (ai: Listening / Offline) in the right status bar."
+        },
+        "aiStatus.statusBarShowActivity": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the live agent activity item (Thinking... / Waiting...) in the right status bar when active."
+        },
+        "aiStatus.statusBarShowContext": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the active chat context usage item (Ctx tokens) in the right status bar."
+        },
+        "aiStatus.statusBarShowQuota": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the active provider Daily & Weekly quota item (D % · W %) in the right status bar."
+        },
+        "aiStatus.statusBarShowWorkspace": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show the open project name and Git branch in the right status bar."
         }
       }
     }

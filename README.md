@@ -133,6 +133,11 @@ All extension settings live under the `aiStatus.*` namespace (open via **Setting
 | `aiStatus.soundVolumeBoost` | `boolean` | `false` | Allow boosting Web Audio sound alert volume above `100%` up to `300%` with soft limiting. |
 | `aiStatus.notificationChannel` | `vscode` \| `native` \| `both` | `"both"` | Desktop notification delivery channel (`VS Code Only`, `macOS Native`, or `Both`). |
 | `aiStatus.nativeNotificationsOnlyWhenUnfocused` | `boolean` | `true` | When enabled, native OS notifications only fire while the VS Code / Antigravity window is unfocused. |
+| `aiStatus.statusBarShowConnection` | `boolean` | `true` | Show the connection status item (`ai: Listening` / `Offline`) in the right status bar. |
+| `aiStatus.statusBarShowActivity` | `boolean` | `true` | Show the live agent activity item (`Thinking...` / `Waiting...`) in the right status bar when active. |
+| `aiStatus.statusBarShowContext` | `boolean` | `true` | Show the active chat context usage item (`Ctx` tokens) in the right status bar. |
+| `aiStatus.statusBarShowQuota` | `boolean` | `true` | Show the active provider Daily & Weekly quota item (`D % · W %`) in the right status bar. |
+| `aiStatus.statusBarShowWorkspace` | `boolean` | `true` | Show the open project name and Git branch in the right status bar. |
 | `aiStatus.themeMode` | `auto` \| `light` \| `dark` | `"dark"` | **Deprecated:** AIStatus for Antigravity renders exclusively in dark mode; kept for backwards compatibility and has no effect. |
 
 ### Available Commands

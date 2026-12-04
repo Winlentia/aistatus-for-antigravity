@@ -8,6 +8,7 @@ import { NativeNotificationService } from './services/nativeNotificationService'
 import { QuotaPoller } from './services/quotaPoller';
 import { SettingsService } from './services/settingsService';
 import { StatusBarController } from './services/statusBarController';
+import { WorkspaceInfoResolver } from './services/workspaceInfoResolver';
 
 export function activate(context: vscode.ExtensionContext): void {
   const settingsService = new SettingsService();
@@ -27,9 +28,20 @@ export function activate(context: vscode.ExtensionContext): void {
     settingsService,
     workspaceState: context.workspaceState,
   });
-  const statusBarController = new StatusBarController(
-    initialSettings.quotaWarningThresholdPct,
-  );
+  const statusBarController = new StatusBarController({
+    warningUsageThresholdPct: initialSettings.quotaWarningThresholdPct,
+    selectedProvider: sidebarProvider.getSelectedProvider(),
+    statusBarShowConnection: initialSettings.statusBarShowConnection,
+    statusBarShowActivity: initialSettings.statusBarShowActivity,
+    statusBarShowContext: initialSettings.statusBarShowContext,
+    statusBarShowQuota: initialSettings.statusBarShowQuota,
+    statusBarShowWorkspace: initialSettings.statusBarShowWorkspace,
+  });
+  const workspaceInfoResolver = new WorkspaceInfoResolver({
+    onChange: (workspaceInfo) => {
+      statusBarController.setWorkspaceInfo(workspaceInfo);
+    },
+  });
   const antigravityClient = new AntigravityClient({
     onDebugLog,
     getWorkspaceUris,
@@ -57,6 +69,7 @@ export function activate(context: vscode.ExtensionContext): void {
     getWorkspaceUris,
     onUpdate: (activityUpdate) => {
       sidebarProvider.applyActivityUpdate(activityUpdate);
+      statusBarController.updateActivity(activityUpdate);
     },
     onTaskCompleted: (event) => {
       alertDispatcher.handleTaskCompleted(event);
@@ -68,7 +81,7 @@ export function activate(context: vscode.ExtensionContext): void {
     pollingIntervalSec: initialSettings.pollingIntervalSec,
     onUpdate: (update) => {
       sidebarProvider.applyPollerUpdate(update);
-      statusBarController.update(update);
+      statusBarController.updateQuota(update);
       activityListener.handlePollerUpdate(
         update,
         antigravityClient.getCachedConnection(),
@@ -101,6 +114,9 @@ export function activate(context: vscode.ExtensionContext): void {
   sidebarProvider.setOnSelectChatRequested((cascadeId) =>
     activityListener.selectChat(cascadeId),
   );
+  sidebarProvider.setOnProviderChanged((provider) => {
+    statusBarController.setSelectedProvider(provider);
+  });
 
   const viewRegistration = vscode.window.registerWebviewViewProvider(
     SidebarViewProvider.viewType,
@@ -150,6 +166,7 @@ export function activate(context: vscode.ExtensionContext): void {
     () => {
       sidebarProvider.updateWorkspaceFolders();
       activityListener.handleWorkspaceFoldersChanged();
+      workspaceInfoResolver.handleWorkspaceFoldersChanged();
     },
   );
 
@@ -157,10 +174,11 @@ export function activate(context: vscode.ExtensionContext): void {
     sidebarProvider.applySettings(settings);
     activityListener.setCurrentWorkspaceOnly(settings.activityCurrentWorkspaceOnly);
     quotaPoller.setPollingIntervalSec(settings.pollingIntervalSec);
-    statusBarController.setWarningThresholdPct(settings.quotaWarningThresholdPct);
+    statusBarController.applySettings(settings);
   });
 
   void sidebarProvider.initializeMdPreview();
+  void workspaceInfoResolver.refresh();
   quotaPoller.start();
 
   context.subscriptions.push(
@@ -171,6 +189,7 @@ export function activate(context: vscode.ExtensionContext): void {
     antigravityClient,
     activityListener,
     quotaPoller,
+    workspaceInfoResolver,
     statusBarController,
     sidebarProvider,
     viewRegistration,

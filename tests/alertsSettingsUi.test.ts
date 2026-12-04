@@ -805,6 +805,131 @@ describe('SettingsView', () => {
     );
   });
 
+  it('renders STATUS BAR section with all 5 toggles, descriptions, and checked states', () => {
+    const defaultHtml = renderSettingsView();
+
+    expect(defaultHtml).toContain('id="settings-status-bar"');
+    expect(defaultHtml).toContain('>STATUS BAR</h2>');
+
+    const expectedRows = [
+      {
+        title: 'Connection Status',
+        description: 'Show ai: Listening / Offline in status bar',
+      },
+      {
+        title: 'Activity Status',
+        description: 'Show Thinking... / Waiting... while active',
+      },
+      {
+        title: 'Active Chat Context',
+        description: 'Show active chat token usage (Ctx)',
+      },
+      {
+        title: 'Quota Limits',
+        description: 'Show Daily &amp; Weekly % for active tab',
+      },
+      {
+        title: 'Project &amp; Git Branch',
+        description: 'Show workspace folder and Git branch',
+      },
+    ];
+
+    for (const row of expectedRows) {
+      expect(defaultHtml).toContain(`>${row.title}</span>`);
+      expect(defaultHtml).toContain(`>${row.description}</span>`);
+      const ariaLabel = row.title.replace(/&amp;/g, '&amp;');
+      expect(defaultHtml).toMatch(
+        new RegExp(
+          `role="switch"[^>]*aria-checked="true"[^>]*aria-label="${escapeRegExp(ariaLabel)}"`,
+        ),
+      );
+    }
+
+    const customizedHtml = renderSettingsView({
+      statusBarShowConnection: false,
+      statusBarShowActivity: true,
+      statusBarShowContext: false,
+      statusBarShowQuota: true,
+      statusBarShowWorkspace: false,
+    });
+
+    expect(customizedHtml).toMatch(
+      /role="switch"[^>]*aria-checked="false"[^>]*aria-label="Connection Status"/,
+    );
+    expect(customizedHtml).toMatch(
+      /role="switch"[^>]*aria-checked="true"[^>]*aria-label="Activity Status"/,
+    );
+    expect(customizedHtml).toMatch(
+      /role="switch"[^>]*aria-checked="false"[^>]*aria-label="Active Chat Context"/,
+    );
+    expect(customizedHtml).toMatch(
+      /role="switch"[^>]*aria-checked="true"[^>]*aria-label="Quota Limits"/,
+    );
+    expect(customizedHtml).toMatch(
+      /role="switch"[^>]*aria-checked="false"[^>]*aria-label="Project &amp; Git Branch"/,
+    );
+  });
+
+  it('calls onUpdateSettings with the corresponding statusBarShow* key when toggled in SettingsView', () => {
+    const onUpdateSettings = vi.fn();
+    settingsHookRuntime.beginSession();
+    try {
+      const tree = expandNode(
+        React.createElement(SettingsView, {
+          settings: createDefaultAlertSettings({
+            statusBarShowConnection: true,
+            statusBarShowActivity: false,
+            statusBarShowContext: true,
+            statusBarShowQuota: false,
+            statusBarShowWorkspace: true,
+          }),
+          onUpdateSettings,
+          onClose: () => {},
+          onOpenVscodeSettings: () => {},
+        }),
+      );
+
+      const cases = [
+        {
+          ariaLabel: 'Connection Status',
+          expectedChecked: true,
+          expectedPatch: { statusBarShowConnection: false },
+        },
+        {
+          ariaLabel: 'Activity Status',
+          expectedChecked: false,
+          expectedPatch: { statusBarShowActivity: true },
+        },
+        {
+          ariaLabel: 'Active Chat Context',
+          expectedChecked: true,
+          expectedPatch: { statusBarShowContext: false },
+        },
+        {
+          ariaLabel: 'Quota Limits',
+          expectedChecked: false,
+          expectedPatch: { statusBarShowQuota: true },
+        },
+        {
+          ariaLabel: 'Project & Git Branch',
+          expectedChecked: true,
+          expectedPatch: { statusBarShowWorkspace: false },
+        },
+      ] as const;
+
+      for (const item of cases) {
+        onUpdateSettings.mockClear();
+        const toggle = findSwitch(tree, item.ariaLabel);
+        expect(toggle).not.toBeNull();
+        expect(toggle!.props['aria-checked']).toBe(item.expectedChecked);
+        (toggle!.props.onClick as () => void)();
+        expect(onUpdateSettings).toHaveBeenCalledWith(item.expectedPatch);
+      }
+    } finally {
+      settingsHookRuntime.endSession();
+    }
+  });
+
   it('calls onUpdateSettings with disableFinishAlertOnSubagents when toggled in SettingsView', () => {
     const onUpdateSettings = vi.fn();
     settingsHookRuntime.beginSession();

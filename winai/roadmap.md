@@ -6,7 +6,7 @@
 
 - **Main Dashboard – Populated (`sidebar:main`)** — Primary 340px VS Code sidebar view displaying the header bar (`AIStatus` with `ai` badge, live status pill, refresh, settings), `LIMITS` card (`Gemini | Claude` tabs with Daily & Weekly progress meters and reset countdowns), `ACTIVE CHAT` context meter (with refresh button & recent-chat switcher), resizable `ACTIVITY & THINKS` live feed (with inline `"Only this project"` workspace scope toggle), resizable/expandable `MD PREVIEWER` card, and a bottom-docked sticky collapsible `ALERTS & SOUND` card (collapsed by default).
 - **Main Dashboard – Disconnected / Empty (`sidebar:empty`)** — Graceful offline/reconnecting fallback when Antigravity's local language server is unreachable, displaying connection state, manual retry action, troubleshooting hint, and the always-available resizable `MD PREVIEWER` card.
-- **Settings View (`sidebar:settings`)** — Compact in-panel settings overlay opened via the header gear icon for polling interval, quota warning/critical thresholds, activity workspace scope (`Current project only`), notification/sound trigger toggles, and a shortcut to native VS Code Settings (`aiStatus.*`), rendered in the dark-only theme.
+- **Settings View (`sidebar:settings`)** — Compact in-panel settings overlay opened via the header gear icon for polling interval, quota warning/critical thresholds, activity workspace scope (`Current project only`), right status bar item visibility toggles (`STATUS BAR`), notification/sound trigger toggles, and a shortcut to native VS Code Settings (`aiStatus.*`), rendered in the dark-only theme.
 
 ## Phases
 
@@ -117,3 +117,9 @@
   - **Related Pages:** `[]`
   - **Reference Images:** `[]`
   - **Detail:** [phase-18-legal-licensing-and-publish-prep.md](./phases/phase-18-legal-licensing-and-publish-prep.md)
+
+- [x] **Phase 19: Customizable Multi-Item Right Status Bar & Settings**
+  - **Description:** Replace the single status bar item with 5 independently toggleable right-aligned VS Code status bar items (`ai: Listening`, `Thinking...` / `Waiting...`, `Ctx 32.9k/512k`, `D 71% · W 70%`, and `project - branch`), all enabled by default, using `AIStatus Dark` foreground accent colors and native warning/error highlights, backed by `aiStatus.statusBarShow*` VS Code settings and a new `STATUS BAR` toggle section in `SettingsView`.
+  - **Related Pages:** `[Main Dashboard – Populated, Main Dashboard – Disconnected / Empty, Settings View]`
+  - **Reference Images:** `[./ref-image/status-bar-reference.png]`
+  - **Detail:** [phase-19-customizable-status-bar.md](./phases/phase-19-customizable-status-bar.md)

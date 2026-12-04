@@ -1,5 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProviderQuota, QuotaBucket, QuotaSnapshot } from '../src/shared/types';
+import type {
+  ActiveChatContext,
+  ProviderQuota,
+  QuotaBucket,
+  QuotaSnapshot,
+} from '../src/shared/types';
 
 const vscodeMocks = vi.hoisted(() => {
   class MockThemeColor {
@@ -43,20 +48,25 @@ vi.mock('vscode', () => ({
 
 import {
   FOCUS_SIDEBAR_COMMAND,
-  formatStatusBarPresentation,
+  formatStatusBarItems,
   StatusBarController,
+  type StatusBarActivityUpdate,
   type StatusBarQuotaUpdate,
+  type StatusBarVisibilitySettings,
 } from '../src/extension/services/statusBarController';
 
 interface MockStatusBarItem {
+  id: string;
   alignment: number;
   priority: number | undefined;
   name: string | undefined;
   text: string;
   tooltip: unknown;
   command: string | undefined;
+  color: unknown;
   backgroundColor: unknown;
   show: ReturnType<typeof vi.fn>;
+  hide: ReturnType<typeof vi.fn>;
   dispose: ReturnType<typeof vi.fn>;
 }
 
@@ -153,19 +163,56 @@ function createConnectedUpdate(
   };
 }
 
+function createActiveChat(
+  overrides?: Partial<ActiveChatContext>,
+): ActiveChatContext {
+  return {
+    usedTokens: 42000,
+    maxTokens: 200000,
+    percentage: 21,
+    formattedUsage: '42k / 200k',
+    title: 'Phase 19 Status Bar',
+    modelLabel: 'Claude Opus',
+    ...overrides,
+  };
+}
+
+const ALL_VISIBLE: StatusBarVisibilitySettings = {
+  statusBarShowConnection: true,
+  statusBarShowActivity: true,
+  statusBarShowContext: true,
+  statusBarShowQuota: true,
+  statusBarShowWorkspace: true,
+};
+
+function createIdleActivity(
+  overrides?: Partial<StatusBarActivityUpdate>,
+): StatusBarActivityUpdate {
+  return {
+    agentStatus: 'idle',
+    activeChat: null,
+    activities: [],
+    ...overrides,
+  };
+}
+
 function createMockStatusBarItem(
+  id: string,
   alignment: number,
   priority?: number,
 ): MockStatusBarItem {
   return {
+    id,
     alignment,
     priority,
     name: undefined,
     text: '',
     tooltip: undefined,
     command: undefined,
+    color: undefined,
     backgroundColor: undefined,
     show: vi.fn(),
+    hide: vi.fn(),
     dispose: vi.fn(),
   };
 }
@@ -176,409 +223,505 @@ describe('FOCUS_SIDEBAR_COMMAND', () => {
   });
 });
 
-describe('formatStatusBarPresentation', () => {
-  it('formats connected presentation with full Gemini and Claude daily/weekly quotas', () => {
-    const presentation = formatStatusBarPresentation(createConnectedUpdate());
-
-    expect(presentation.text).toBe('$(sparkle) AG: G 71% · C 84%');
-    expect(presentation.isWarning).toBe(false);
-    expect(presentation.tooltipMarkdown).toBe(
-      [
-        '**AIStatus for Antigravity** (Pro)',
-        [
-          '**Gemini**',
-          '- Daily: 71% remaining · (71 / 100) · Resets in 3h 15m',
-          '- Weekly: 85% remaining · (850 / 1000) · Resets in 5d 1h',
-        ].join('\n'),
-        [
-          '**Claude**',
-          '- Daily: 84% remaining · (84 / 100) · Resets in 4h 10m',
-          '- Weekly: 90% remaining · (900 / 1000) · Resets in 6d 2h',
-        ].join('\n'),
-        '_Click to open AIStatus sidebar_',
-      ].join('\n\n'),
-    );
-  });
-
-  it('prefers daily remaining percentage, falls back to weekly when daily is unavailable, and renders -- when both are unavailable', () => {
-    const weeklyFallback = formatStatusBarPresentation(
-      createConnectedUpdate({
-        gemini: {
-          daily: { available: false, remainingPercent: 10 },
-          weekly: { available: true, remainingPercent: 62 },
-        },
-        claude: {
-          daily: { available: false, remainingPercent: 5 },
-          weekly: { available: false, remainingPercent: 0 },
-        },
-      }),
-    );
-
-    expect(weeklyFallback.text).toBe('$(sparkle) AG: G 62% · C --');
-    expect(weeklyFallback.isWarning).toBe(false);
-
-    const bothUnavailable = formatStatusBarPresentation(
-      createConnectedUpdate({
-        gemini: {
-          daily: { available: false, remainingPercent: 0 },
-          weekly: { available: false, remainingPercent: 0 },
-        },
-        claude: {
-          daily: { available: true, remainingPercent: 50 },
-          weekly: { available: false, remainingPercent: 0 },
-        },
-      }),
-    );
-
-    expect(bothUnavailable.text).toBe('$(sparkle) AG: G -- · C 50%');
-  });
-
-  it('escalates to warning when any available bucket meets or exceeds the default 80% usage threshold (<= 20% remaining)', () => {
-    const buckets: Array<
-      ['gemini' | 'claude', 'daily' | 'weekly']
-    > = [
-      ['gemini', 'daily'],
-      ['gemini', 'weekly'],
-      ['claude', 'daily'],
-      ['claude', 'weekly'],
-    ];
-
-    for (const [provider, window] of buckets) {
-      const update = createConnectedUpdate({
-        [provider]: {
-          [window]: { remainingPercent: 20, available: true },
-        },
-      });
-      const presentation = formatStatusBarPresentation(update);
-
-      expect(presentation.isWarning).toBe(true);
-      expect(presentation.text.startsWith('$(warning) AG:')).toBe(true);
-    }
-
-    const justBelowThreshold = formatStatusBarPresentation(
-      createConnectedUpdate({
-        gemini: { daily: { remainingPercent: 20.4, available: true } },
-      }),
-    );
-    expect(justBelowThreshold.isWarning).toBe(false);
-    expect(justBelowThreshold.text).toBe('$(sparkle) AG: G 20% · C 84%');
-  });
-
-  it('respects custom warning usage thresholds', () => {
-    const fifteenPctRemaining = createConnectedUpdate({
-      claude: { weekly: { remainingPercent: 15, available: true } },
-    });
-    expect(formatStatusBarPresentation(fifteenPctRemaining, 90)).toMatchObject({
-      isWarning: false,
-      text: '$(sparkle) AG: G 71% · C 84%',
-    });
-
-    const tenPctRemaining = createConnectedUpdate({
-      claude: { weekly: { remainingPercent: 10, available: true } },
-    });
-    expect(formatStatusBarPresentation(tenPctRemaining, 90)).toMatchObject({
-      isWarning: true,
-      text: '$(warning) AG: G 71% · C 84%',
-    });
-  });
-
-  it('renders unavailable buckets cleanly and never triggers warnings from them', () => {
-    const presentation = formatStatusBarPresentation(
-      createConnectedUpdate({
-        gemini: {
-          daily: { available: false, remainingPercent: 0, used: 100, limit: 100 },
-          weekly: { available: true, remainingPercent: 60 },
-        },
-        claude: {
-          daily: { available: true, remainingPercent: 75 },
-          weekly: { available: false, remainingPercent: 0, used: 100, limit: 100 },
-        },
-      }),
-    );
-
-    expect(presentation.isWarning).toBe(false);
-    expect(presentation.text).toBe('$(sparkle) AG: G 60% · C 75%');
-    expect(presentation.tooltipMarkdown).toContain('- Daily: Unavailable');
-    expect(presentation.tooltipMarkdown).toContain('- Weekly: Unavailable');
-  });
-
-  it('handles missing or non-finite counts, dash/blank reset labels, fractional counts, and blank plan names', () => {
-    const presentation = formatStatusBarPresentation(
-      createConnectedUpdate({
-        planName: '   ',
-        gemini: {
-          daily: {
-            remainingPercent: 55,
-            used: null,
-            limit: null,
-            resetsInLabel: '—',
+describe('formatStatusBarItems', () => {
+  it('formats all 5 items when connected, active, chat context present, and workspace resolved', () => {
+    const result = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: {
+        agentStatus: 'thinking',
+        activeChat: createActiveChat(),
+        activities: [
+          {
+            id: 'step-1',
+            kind: 'thinking',
+            message: 'Updating status bar controller',
+            timestamp: 1_700_000_000_000,
           },
-          weekly: {
-            remainingPercent: 65,
-            used: 12.25,
-            limit: 50.5,
-            resetsInLabel: '   ',
-          },
-        },
-        claude: {
-          daily: {
-            remainingPercent: 45,
-            used: 150,
-            limit: 100,
-            resetsInLabel: ' 2h ',
-          },
-          weekly: {
-            remainingPercent: 70,
-            used: Number.NaN,
-            limit: 0,
-            resetsInLabel: '3d',
-          },
-        },
-      }),
-    );
-
-    expect(presentation.tooltipMarkdown).toContain('**AIStatus for Antigravity**\n\n');
-    expect(presentation.tooltipMarkdown).not.toContain('**AIStatus for Antigravity** (');
-    expect(presentation.tooltipMarkdown).toContain('- Daily: 55% remaining\n');
-    expect(presentation.tooltipMarkdown).toContain(
-      '- Weekly: 65% remaining · (38.3 / 50.5)\n',
-    );
-    expect(presentation.tooltipMarkdown).toContain(
-      '- Daily: 45% remaining · (0 / 100) · Resets in 2h\n',
-    );
-    expect(presentation.tooltipMarkdown).toContain(
-      '- Weekly: 70% remaining · Resets in 3d\n',
-    );
-  });
-
-  it('clamps non-finite and out-of-range percentages and thresholds safely', () => {
-    const outOfRange = formatStatusBarPresentation(
-      createConnectedUpdate({
-        gemini: {
-          daily: { remainingPercent: 142.7, available: true },
-          weekly: { remainingPercent: 90, available: true },
-        },
-        claude: {
-          daily: { remainingPercent: -12, available: true },
-          weekly: { remainingPercent: 90, available: true },
-        },
-      }),
-      Number.NaN,
-    );
-
-    expect(outOfRange.text).toBe('$(warning) AG: G 100% · C 0%');
-    expect(outOfRange.isWarning).toBe(true);
-
-    const nanPercent = formatStatusBarPresentation(
-      createConnectedUpdate({
-        gemini: {
-          daily: { remainingPercent: Number.NaN, available: true },
-          weekly: { remainingPercent: 90, available: true },
-        },
-        claude: {
-          daily: { remainingPercent: 85, available: true },
-          weekly: { remainingPercent: 90, available: true },
-        },
-      }),
-      150, // clamped to 100 -> 100% used triggers warning
-    );
-
-    expect(nanPercent.text).toBe('$(warning) AG: G 0% · C 85%');
-    expect(nanPercent.isWarning).toBe(true);
-
-    const negativeThreshold = formatStatusBarPresentation(
-      createConnectedUpdate(),
-      -20, // clamped to 0 -> any available bucket triggers warning
-    );
-    expect(negativeThreshold.isWarning).toBe(true);
-    expect(negativeThreshold.text).toBe('$(warning) AG: G 71% · C 84%');
-  });
-
-  it('formats connecting state with snapshot === null using spinner icon and message fallback', () => {
-    const withMessage = formatStatusBarPresentation({
-      connectionStatus: 'connecting',
-      connectionMessage: '  Probing local port...  ',
-      snapshot: null,
+        ],
+      },
+      selectedProvider: 'gemini',
+      workspaceInfo: { folderName: 'aistatus', branch: 'feat/status-bar' },
+      visibility: ALL_VISIBLE,
+      warningUsageThresholdPct: 80,
     });
 
-    expect(withMessage).toEqual({
-      text: '$(sync~spin) AG: ...',
+    expect(result.connection).toEqual({
+      visible: true,
+      text: '$(circle-filled) ai: Listening',
+      color: '#45E3CE',
       tooltipMarkdown:
-        '**AIStatus for Antigravity**\n\nProbing local port...\n\n_Click to open AIStatus sidebar_',
-      isWarning: false,
+        '**AIStatus for Antigravity** (Pro)\n\nConnected\n\n_Click to open AIStatus sidebar_',
     });
 
-    const withoutMessage = formatStatusBarPresentation({
-      connectionStatus: 'connecting',
-      connectionMessage: '   ',
-      snapshot: null,
-    });
-
-    expect(withoutMessage).toEqual({
-      text: '$(sync~spin) AG: ...',
+    expect(result.activity).toEqual({
+      visible: true,
+      text: '$(loading~spin) Thinking...',
+      color: '#8ED5FF',
       tooltipMarkdown:
-        '**AIStatus for Antigravity**\n\nConnecting to Antigravity language server...\n\n_Click to open AIStatus sidebar_',
-      isWarning: false,
+        '**Agent Activity**\n\nStatus: Thinking\nLatest step: Updating status bar controller\n\n_Click to open AIStatus sidebar_',
+    });
+
+    expect(result.context).toEqual({
+      visible: true,
+      text: '$(circle-filled) Ctx 42k / 200k',
+      color: '#45E3CE',
+      backgroundColorId: undefined,
+      tooltipMarkdown:
+        '**Active Chat Context**\n\nChat: Phase 19 Status Bar\nModel: Claude Opus\nUsage: 42k / 200k (21%)\n\n_Click to open AIStatus sidebar_',
+    });
+
+    expect(result.quota.visible).toBe(true);
+    expect(result.quota.text).toBe('D 71% · W 85%');
+    expect(result.quota.color).toBe('#8ED5FF');
+    expect(result.quota.backgroundColorId).toBeUndefined();
+    expect(result.quota.tooltipMarkdown).toContain(
+      '**AIStatus for Antigravity** (Pro · Gemini)',
+    );
+    expect(result.quota.tooltipMarkdown).toContain(
+      '- Daily: 71% remaining · (71 / 100) · Resets in 3h 15m',
+    );
+    expect(result.quota.tooltipMarkdown).toContain(
+      '- Weekly: 90% remaining · (900 / 1000) · Resets in 6d 2h',
+    );
+
+    expect(result.workspace).toEqual({
+      visible: true,
+      text: '$(git-branch) aistatus - feat/status-bar',
+      color: '#E4E1E6',
+      tooltipMarkdown:
+        '**Workspace**\n\nProject: aistatus\nBranch: feat/status-bar\n\n_Click to open AIStatus sidebar_',
     });
   });
 
-  it('formats disconnected and error states with -- text and Disconnected fallback', () => {
-    const disconnectedBlank = formatStatusBarPresentation({
-      connectionStatus: 'disconnected',
-      connectionMessage: '   ',
-      snapshot: null,
+  it('formats connection connecting, error, and disconnected states accurately', () => {
+    const connecting = formatStatusBarItems({
+      quotaUpdate: {
+        connectionStatus: 'connecting',
+        connectionMessage: 'Probing port...',
+        snapshot: null,
+      },
+      activityUpdate: createIdleActivity({ agentStatus: 'thinking' }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
     });
 
-    expect(disconnectedBlank).toEqual({
-      text: '$(sparkle) AG: --',
+    expect(connecting.connection).toMatchObject({
+      visible: true,
+      text: '$(sync~spin) ai: Connecting...',
+      color: '#8ED5FF',
+    });
+    expect(connecting.connection.backgroundColorId).toBeUndefined();
+    expect(connecting.activity.visible).toBe(false);
+    expect(connecting.quota).toMatchObject({
+      visible: true,
+      text: '$(sync~spin) D -- · W --',
+      color: '#8ED5FF',
+    });
+
+    const errored = formatStatusBarItems({
+      quotaUpdate: {
+        connectionStatus: 'error',
+        connectionMessage: 'Language server unreachable',
+        snapshot: null,
+      },
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+
+    expect(errored.connection).toMatchObject({
+      visible: true,
+      text: '$(circle-slash) ai: Offline',
+      backgroundColorId: 'statusBarItem.errorBackground',
+    });
+    expect(errored.connection.color).toBeUndefined();
+    expect(errored.quota).toMatchObject({
+      visible: true,
+      text: 'D -- · W --',
+    });
+    expect(errored.quota.color).toBeUndefined();
+    expect(errored.quota.backgroundColorId).toBeUndefined();
+
+    const disconnected = formatStatusBarItems({
+      quotaUpdate: {
+        connectionStatus: 'disconnected',
+        connectionMessage: '   ',
+        snapshot: null,
+      },
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+
+    expect(disconnected.connection).toMatchObject({
+      visible: true,
+      text: '$(circle-slash) ai: Offline',
+    });
+    expect(disconnected.connection.backgroundColorId).toBeUndefined();
+    expect(disconnected.connection.tooltipMarkdown).toContain('Disconnected');
+  });
+
+  it('formats waiting_for_input activity and auto-hides when idle or disconnected', () => {
+    const waiting = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({ agentStatus: 'waiting_for_input' }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+
+    expect(waiting.activity).toMatchObject({
+      visible: true,
+      text: '$(comment-discussion) Waiting...',
+      color: '#BDC2FF',
+    });
+    expect(waiting.activity.tooltipMarkdown).toContain('Status: Waiting for input');
+
+    const idle = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({ agentStatus: 'idle' }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(idle.activity.visible).toBe(false);
+  });
+
+  it('applies amber and warning background thresholds to context usage and auto-hides when missing', () => {
+    const normal = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ percentage: 84.9 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(normal.context.color).toBe('#45E3CE');
+    expect(normal.context.backgroundColorId).toBeUndefined();
+
+    const amber = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ percentage: 85 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(amber.context.color).toBe('#F59E0B');
+    expect(amber.context.backgroundColorId).toBeUndefined();
+
+    const critical = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ percentage: 95 }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(critical.context.color).toBeUndefined();
+    expect(critical.context.backgroundColorId).toBe(
+      'statusBarItem.warningBackground',
+    );
+
+    const hiddenBlank = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        activeChat: createActiveChat({ formattedUsage: '   ' }),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+    });
+    expect(hiddenBlank.context.visible).toBe(false);
+  });
+
+  it('switches quota metrics by selectedProvider and triggers warning background from active provider', () => {
+    const lowGeminiUpdate = createConnectedUpdate({
+      gemini: { daily: { remainingPercent: 15, available: true } },
+      claude: {
+        daily: { remainingPercent: 84, available: true },
+        weekly: { remainingPercent: 90, available: true },
+      },
+    });
+
+    const geminiSelected = formatStatusBarItems({
+      quotaUpdate: lowGeminiUpdate,
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'gemini',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+      warningUsageThresholdPct: 80,
+    });
+    expect(geminiSelected.quota.text).toBe('D 15% · W 85%');
+    expect(geminiSelected.quota.backgroundColorId).toBe(
+      'statusBarItem.warningBackground',
+    );
+    expect(geminiSelected.quota.color).toBeUndefined();
+
+    const claudeSelected = formatStatusBarItems({
+      quotaUpdate: lowGeminiUpdate,
+      activityUpdate: createIdleActivity(),
+      selectedProvider: 'claude',
+      workspaceInfo: null,
+      visibility: ALL_VISIBLE,
+      warningUsageThresholdPct: 80,
+    });
+    expect(claudeSelected.quota.text).toBe('D 84% · W 90%');
+    expect(claudeSelected.quota.backgroundColorId).toBeUndefined();
+    expect(claudeSelected.quota.color).toBe('#8ED5FF');
+    expect(claudeSelected.quota.tooltipMarkdown).toContain('(Pro · Claude)');
+  });
+
+  it('renders folder without git repo using folder icon and respects visibility flags', () => {
+    const noGit = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        agentStatus: 'thinking',
+        activeChat: createActiveChat(),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: { folderName: 'notes', branch: null },
+      visibility: ALL_VISIBLE,
+    });
+
+    expect(noGit.workspace).toEqual({
+      visible: true,
+      text: '$(folder) notes',
+      color: '#E4E1E6',
       tooltipMarkdown:
-        '**AIStatus for Antigravity**\n\nDisconnected\n\n_Click to open AIStatus sidebar_',
-      isWarning: false,
+        '**Workspace**\n\nProject: notes\nBranch: No Git repository\n\n_Click to open AIStatus sidebar_',
     });
 
-    const errorWithMessage = formatStatusBarPresentation({
-      connectionStatus: 'error',
-      connectionMessage: 'Language server unreachable',
-      snapshot: null,
+    const allHidden = formatStatusBarItems({
+      quotaUpdate: createConnectedUpdate(),
+      activityUpdate: createIdleActivity({
+        agentStatus: 'thinking',
+        activeChat: createActiveChat(),
+      }),
+      selectedProvider: 'gemini',
+      workspaceInfo: { folderName: 'notes', branch: 'main' },
+      visibility: {
+        statusBarShowConnection: false,
+        statusBarShowActivity: false,
+        statusBarShowContext: false,
+        statusBarShowQuota: false,
+        statusBarShowWorkspace: false,
+      },
     });
 
-    expect(errorWithMessage).toEqual({
-      text: '$(sparkle) AG: --',
-      tooltipMarkdown:
-        '**AIStatus for Antigravity**\n\nLanguage server unreachable\n\n_Click to open AIStatus sidebar_',
-      isWarning: false,
-    });
+    expect(allHidden.connection.visible).toBe(false);
+    expect(allHidden.activity.visible).toBe(false);
+    expect(allHidden.context.visible).toBe(false);
+    expect(allHidden.quota.visible).toBe(false);
+    expect(allHidden.workspace.visible).toBe(false);
   });
 });
 
 describe('StatusBarController', () => {
   let createdItems: MockStatusBarItem[];
 
+  function getItemById(id: string): MockStatusBarItem {
+    const found = createdItems.find((item) => item.id === id);
+    if (!found) {
+      throw new Error(`Missing status bar item ${id}`);
+    }
+    return found;
+  }
+
   beforeEach(() => {
     createdItems = [];
     vscodeMocks.createStatusBarItem.mockReset();
     vscodeMocks.createStatusBarItem.mockImplementation(
-      (alignment: number, priority?: number) => {
-        const item = createMockStatusBarItem(alignment, priority);
+      (id: string, alignment: number, priority?: number) => {
+        const item = createMockStatusBarItem(id, alignment, priority);
         createdItems.push(item);
         return item;
       },
     );
   });
 
-  it('creates a right-aligned status bar item with priority 100, initializes disconnected presentation, and shows it', () => {
+  it('creates all 5 right-aligned status bar items in priority order 105..101', () => {
     const controller = new StatusBarController();
 
-    expect(vscodeMocks.createStatusBarItem).toHaveBeenCalledTimes(1);
-    expect(vscodeMocks.createStatusBarItem).toHaveBeenCalledWith(
-      vscodeMocks.StatusBarAlignment.Right,
-      100,
-    );
-
-    const item = createdItems[0];
-    expect(item.name).toBe('AIStatus Quota');
-    expect(item.command).toBe(FOCUS_SIDEBAR_COMMAND);
-    expect(item.text).toBe('$(sparkle) AG: --');
-    expect(item.tooltip).toBeInstanceOf(vscodeMocks.MockMarkdownString);
-    expect((item.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).value).toContain(
-      'Disconnected',
-    );
+    expect(vscodeMocks.createStatusBarItem).toHaveBeenCalledTimes(5);
     expect(
-      (item.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).isTrusted,
-    ).toBe(false);
-    expect(item.backgroundColor).toBeUndefined();
-    expect(item.show).toHaveBeenCalledTimes(1);
+      createdItems.map((item) => ({
+        id: item.id,
+        name: item.name,
+        alignment: item.alignment,
+        priority: item.priority,
+        command: item.command,
+      })),
+    ).toEqual([
+      {
+        id: 'aiStatus.statusBar.connection',
+        name: 'AIStatus: Connection',
+        alignment: vscodeMocks.StatusBarAlignment.Right,
+        priority: 105,
+        command: FOCUS_SIDEBAR_COMMAND,
+      },
+      {
+        id: 'aiStatus.statusBar.activity',
+        name: 'AIStatus: Activity',
+        alignment: vscodeMocks.StatusBarAlignment.Right,
+        priority: 104,
+        command: FOCUS_SIDEBAR_COMMAND,
+      },
+      {
+        id: 'aiStatus.statusBar.context',
+        name: 'AIStatus: Context',
+        alignment: vscodeMocks.StatusBarAlignment.Right,
+        priority: 103,
+        command: FOCUS_SIDEBAR_COMMAND,
+      },
+      {
+        id: 'aiStatus.statusBar.quota',
+        name: 'AIStatus: Quota',
+        alignment: vscodeMocks.StatusBarAlignment.Right,
+        priority: 102,
+        command: FOCUS_SIDEBAR_COMMAND,
+      },
+      {
+        id: 'aiStatus.statusBar.workspace',
+        name: 'AIStatus: Project & Branch',
+        alignment: vscodeMocks.StatusBarAlignment.Right,
+        priority: 101,
+        command: FOCUS_SIDEBAR_COMMAND,
+      },
+    ]);
+
+    // Initially disconnected: connection and quota are shown, others hidden
+    expect(getItemById('aiStatus.statusBar.connection').show).toHaveBeenCalledTimes(1);
+    expect(getItemById('aiStatus.statusBar.quota').show).toHaveBeenCalledTimes(1);
+    expect(getItemById('aiStatus.statusBar.activity').hide).toHaveBeenCalledTimes(1);
+    expect(getItemById('aiStatus.statusBar.context').hide).toHaveBeenCalledTimes(1);
+    expect(getItemById('aiStatus.statusBar.workspace').hide).toHaveBeenCalledTimes(1);
 
     controller.dispose();
   });
 
-  it('updates text, untrusted MarkdownString tooltip, and warning backgroundColor on update()', () => {
-    const controller = new StatusBarController();
-    const item = createdItems[0];
+  it('updates all 5 items via updateQuota, updateActivity, setSelectedProvider, setWorkspaceInfo, and applySettings', () => {
+    const controller = new StatusBarController({
+      warningUsageThresholdPct: 80,
+      selectedProvider: 'gemini',
+    });
 
-    controller.update(createConnectedUpdate());
+    const conn = getItemById('aiStatus.statusBar.connection');
+    const act = getItemById('aiStatus.statusBar.activity');
+    const ctx = getItemById('aiStatus.statusBar.context');
+    const quota = getItemById('aiStatus.statusBar.quota');
+    const ws = getItemById('aiStatus.statusBar.workspace');
 
-    expect(item.text).toBe('$(sparkle) AG: G 71% · C 84%');
-    expect(item.tooltip).toBeInstanceOf(vscodeMocks.MockMarkdownString);
-    expect((item.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).value).toContain(
-      '**AIStatus for Antigravity** (Pro)',
-    );
+    controller.updateQuota(createConnectedUpdate());
+    controller.updateActivity({
+      agentStatus: 'thinking',
+      activeChat: createActiveChat({ percentage: 96 }),
+      activities: [],
+    });
+    controller.setWorkspaceInfo({ folderName: 'my-app', branch: 'main' });
+
+    expect(conn.text).toBe('$(circle-filled) ai: Listening');
+    expect(conn.color).toBe('#45E3CE');
+    expect(conn.tooltip).toBeInstanceOf(vscodeMocks.MockMarkdownString);
     expect(
-      (item.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).isTrusted,
+      (conn.tooltip as InstanceType<typeof vscodeMocks.MockMarkdownString>).isTrusted,
     ).toBe(false);
-    expect(item.backgroundColor).toBeUndefined();
+
+    expect(act.text).toBe('$(loading~spin) Thinking...');
+    expect(act.show).toHaveBeenCalled();
+
+    expect(ctx.text).toBe('$(circle-filled) Ctx 42k / 200k');
+    expect(ctx.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
+    expect(
+      (ctx.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
+    ).toBe('statusBarItem.warningBackground');
+
+    expect(quota.text).toBe('D 71% · W 85%');
+    expect(ws.text).toBe('$(git-branch) my-app - main');
+
+    // Switch provider to claude
+    controller.setSelectedProvider('claude');
+    expect(quota.text).toBe('D 84% · W 90%');
+
+    // Live visibility toggles via applySettings
+    const prevHideCount = ws.hide.mock.calls.length;
+    controller.applySettings({
+      statusBarShowWorkspace: false,
+      statusBarShowContext: false,
+      quotaWarningThresholdPct: 10, // usedPct >= 10% -> claude 16% used triggers warning
+    });
+
+    expect(ws.hide.mock.calls.length).toBeGreaterThan(prevHideCount);
+    expect(ctx.hide).toHaveBeenCalled();
+    expect(quota.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
+    expect(
+      (quota.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
+    ).toBe('statusBarItem.warningBackground');
+
+    // Re-enable workspace
+    const prevShowCount = ws.show.mock.calls.length;
+    controller.applySettings({ statusBarShowWorkspace: true });
+    expect(ws.show.mock.calls.length).toBeGreaterThan(prevShowCount);
+
+    controller.dispose();
+  });
+
+  it('supports numeric constructor threshold and updates warning state on setWarningThresholdPct()', () => {
+    const controller = new StatusBarController(90);
+    const quota = getItemById('aiStatus.statusBar.quota');
 
     controller.update(
       createConnectedUpdate({
         gemini: { daily: { remainingPercent: 15, available: true } },
       }),
     );
+    expect(quota.backgroundColor).toBeUndefined();
+    expect(quota.color).toBe('#8ED5FF');
 
-    expect(item.text).toBe('$(warning) AG: G 15% · C 84%');
-    expect(item.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
-    expect(
-      (item.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
-    ).toBe('statusBarItem.warningBackground');
-
-    controller.update(createConnectedUpdate());
-
-    expect(item.text).toBe('$(sparkle) AG: G 71% · C 84%');
-    expect(item.backgroundColor).toBeUndefined();
-
-    controller.dispose();
-  });
-
-  it('re-renders the last update immediately when setWarningThresholdPct() is called', () => {
-    const controller = new StatusBarController(90);
-    const item = createdItems[0];
-
-    controller.update(
-      createConnectedUpdate({
-        claude: { daily: { remainingPercent: 15, available: true } },
-      }),
-    );
-
-    expect(item.text).toBe('$(sparkle) AG: G 71% · C 15%');
-    expect(item.backgroundColor).toBeUndefined();
-
-    // Lower threshold to 80% (remaining <= 20% triggers warning) -> re-renders immediately
     controller.setWarningThresholdPct(80);
-
-    expect(item.text).toBe('$(warning) AG: G 71% · C 15%');
-    expect(item.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
+    expect(quota.backgroundColor).toBeInstanceOf(vscodeMocks.MockThemeColor);
     expect(
-      (item.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
+      (quota.backgroundColor as InstanceType<typeof vscodeMocks.MockThemeColor>).id,
     ).toBe('statusBarItem.warningBackground');
-
-    // Raise threshold back to 90% -> clears warning immediately
-    controller.setWarningThresholdPct(90);
-
-    expect(item.text).toBe('$(sparkle) AG: G 71% · C 15%');
-    expect(item.backgroundColor).toBeUndefined();
+    expect(quota.color).toBeUndefined();
 
     controller.dispose();
   });
 
-  it('disposes the underlying item once and ignores subsequent update() and setWarningThresholdPct() calls', () => {
+  it('disposes all 5 items once and ignores subsequent calls', () => {
     const controller = new StatusBarController();
-    const item = createdItems[0];
+    const quota = getItemById('aiStatus.statusBar.quota');
 
     controller.update(createConnectedUpdate());
-    expect(item.text).toBe('$(sparkle) AG: G 71% · C 84%');
+    expect(quota.text).toBe('D 71% · W 85%');
 
     controller.dispose();
     controller.dispose();
 
-    expect(item.dispose).toHaveBeenCalledTimes(1);
+    for (const item of createdItems) {
+      expect(item.dispose).toHaveBeenCalledTimes(1);
+    }
 
-    controller.update(
+    controller.updateQuota(
       createConnectedUpdate({
         gemini: { daily: { remainingPercent: 5, available: true } },
       }),
     );
+    controller.updateActivity({
+      agentStatus: 'thinking',
+      activeChat: createActiveChat(),
+    });
+    controller.setSelectedProvider('claude');
+    controller.setWorkspaceInfo({ folderName: 'ignored', branch: 'main' });
     controller.setWarningThresholdPct(10);
+    controller.applySettings({ statusBarShowQuota: false });
 
-    expect(item.text).toBe('$(sparkle) AG: G 71% · C 84%');
-    expect(item.backgroundColor).toBeUndefined();
+    expect(quota.text).toBe('D 71% · W 85%');
   });
 });

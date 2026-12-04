@@ -39,6 +39,11 @@ describe('shared types factories', () => {
       pollingIntervalSec: 30,
       quotaWarningThresholdPct: 80,
       themeMode: 'auto',
+      statusBarShowConnection: true,
+      statusBarShowActivity: true,
+      statusBarShowContext: true,
+      statusBarShowQuota: true,
+      statusBarShowWorkspace: true,
     });
 
     expect(
@@ -55,6 +60,8 @@ describe('shared types factories', () => {
         quotaCriticalThreshold: 12,
         pollingIntervalSec: 60,
         themeMode: 'dark',
+        statusBarShowActivity: false,
+        statusBarShowWorkspace: false,
       }),
     ).toEqual({
       desktopNotifications: true,
@@ -74,6 +81,11 @@ describe('shared types factories', () => {
       pollingIntervalSec: 60,
       quotaWarningThresholdPct: 75,
       themeMode: 'dark',
+      statusBarShowConnection: true,
+      statusBarShowActivity: false,
+      statusBarShowContext: true,
+      statusBarShowQuota: true,
+      statusBarShowWorkspace: false,
     });
   });
 
@@ -131,6 +143,11 @@ describe('shared types factories', () => {
       pollingIntervalSec: 30,
       quotaWarningThresholdPct: 90,
       themeMode: 'light',
+      statusBarShowConnection: true,
+      statusBarShowActivity: true,
+      statusBarShowContext: true,
+      statusBarShowQuota: true,
+      statusBarShowWorkspace: true,
     });
   });
 });
@@ -303,8 +320,18 @@ describe('isWebviewToHostMessage', () => {
           pollingIntervalSec: 45,
           quotaWarningThresholdPct: 75,
           themeMode: 'dark',
+          statusBarShowConnection: false,
+          statusBarShowActivity: true,
+          statusBarShowContext: false,
+          statusBarShowQuota: true,
+          statusBarShowWorkspace: false,
         },
       },
+      { type: 'settings:update', payload: { statusBarShowConnection: true } },
+      { type: 'settings:update', payload: { statusBarShowActivity: false } },
+      { type: 'settings:update', payload: { statusBarShowContext: true } },
+      { type: 'settings:update', payload: { statusBarShowQuota: false } },
+      { type: 'settings:update', payload: { statusBarShowWorkspace: true } },
       { type: 'provider:select', payload: { provider: 'gemini' } },
       { type: 'provider:select', payload: { provider: 'claude' } },
       { type: 'sound:test' },
@@ -352,6 +379,11 @@ describe('isWebviewToHostMessage', () => {
         payload: { disableFinishAlertOnSubagents: 'yes' },
       },
       { type: 'settings:update', payload: { themeMode: 'sepia' } },
+      { type: 'settings:update', payload: { statusBarShowConnection: 'true' } },
+      { type: 'settings:update', payload: { statusBarShowActivity: 1 } },
+      { type: 'settings:update', payload: { statusBarShowContext: null } },
+      { type: 'settings:update', payload: { statusBarShowQuota: 'false' } },
+      { type: 'settings:update', payload: { statusBarShowWorkspace: {} } },
       { type: 'sound:test', payload: null },
       { type: 'sound:test', payload: [] },
       { type: 'sound:test', payload: 'chime-subtle' },

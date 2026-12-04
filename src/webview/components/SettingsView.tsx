@@ -5,8 +5,43 @@ import {
   NOTIFICATION_CHANNELS,
   NOTIFICATION_CHANNEL_LABELS,
   type AlertSettings,
+  type StatusBarVisibilitySettings,
 } from '../../shared/types';
 import { SectionCard, ToggleSwitch } from './ui';
+
+interface StatusBarToggleItem {
+  key: keyof StatusBarVisibilitySettings;
+  title: string;
+  description: string;
+}
+
+const STATUS_BAR_TOGGLE_ITEMS: ReadonlyArray<StatusBarToggleItem> = [
+  {
+    key: 'statusBarShowConnection',
+    title: 'Connection Status',
+    description: 'Show ai: Listening / Offline in status bar',
+  },
+  {
+    key: 'statusBarShowActivity',
+    title: 'Activity Status',
+    description: 'Show Thinking... / Waiting... while active',
+  },
+  {
+    key: 'statusBarShowContext',
+    title: 'Active Chat Context',
+    description: 'Show active chat token usage (Ctx)',
+  },
+  {
+    key: 'statusBarShowQuota',
+    title: 'Quota Limits',
+    description: 'Show Daily & Weekly % for active tab',
+  },
+  {
+    key: 'statusBarShowWorkspace',
+    title: 'Project & Git Branch',
+    description: 'Show workspace folder and Git branch',
+  },
+];
 
 export interface SettingsViewProps {
   settings: AlertSettings;
@@ -44,12 +79,25 @@ export function SettingsView({
   const warningId = useId();
   const criticalId = useId();
   const activityScopeId = useId();
+  const statusBarConnectionId = useId();
+  const statusBarActivityId = useId();
+  const statusBarContextId = useId();
+  const statusBarQuotaId = useId();
+  const statusBarWorkspaceId = useId();
   const taskCompleteId = useId();
   const disableSubagentFinishId = useId();
   const lowQuotaId = useId();
   const channelId = useId();
   const unfocusedOnlyId = useId();
   const isNativeDisabled = settings.notificationChannel === 'vscode';
+
+  const statusBarIds: Record<keyof StatusBarVisibilitySettings, string> = {
+    statusBarShowConnection: statusBarConnectionId,
+    statusBarShowActivity: statusBarActivityId,
+    statusBarShowContext: statusBarContextId,
+    statusBarShowQuota: statusBarQuotaId,
+    statusBarShowWorkspace: statusBarWorkspaceId,
+  };
 
   useEffect(() => {
     setWarningDraft(String(settings.quotaWarningThreshold));
@@ -462,6 +510,66 @@ export function SettingsView({
               onUpdateSettings({ activityCurrentWorkspaceOnly: checked })
             }
           />
+        </div>
+      </SectionCard>
+
+      <SectionCard id="settings-status-bar" title="STATUS BAR">
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 'var(--space-md)',
+            minWidth: 0,
+          }}
+        >
+          {STATUS_BAR_TOGGLE_ITEMS.map((item) => {
+            const toggleId = statusBarIds[item.key];
+            return (
+              <div
+                key={item.key}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 'var(--space-sm)',
+                  minWidth: 0,
+                }}
+              >
+                <label
+                  htmlFor={toggleId}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '2px',
+                    minWidth: 0,
+                    flex: 1,
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span
+                    className="type-body-md"
+                    style={{ fontWeight: 600, color: 'var(--color-on-surface)' }}
+                  >
+                    {item.title}
+                  </span>
+                  <span
+                    className="type-body-sm"
+                    style={{ color: 'var(--color-on-surface-variant)' }}
+                  >
+                    {item.description}
+                  </span>
+                </label>
+                <ToggleSwitch
+                  id={toggleId}
+                  checked={settings[item.key]}
+                  ariaLabel={item.title}
+                  onChange={(checked) =>
+                    onUpdateSettings({ [item.key]: checked })
+                  }
+                />
+              </div>
+            );
+          })}
         </div>
       </SectionCard>
 

@@ -78,7 +78,7 @@ describe('Phase 17: AIStatus for Antigravity rebrand contracts', () => {
 
     expect(pkg.contributes.configuration.title).toBe('AIStatus for Antigravity');
     const propKeys = Object.keys(pkg.contributes.configuration.properties);
-    expect(propKeys).toHaveLength(17);
+    expect(propKeys).toHaveLength(22);
     for (const key of propKeys) {
       expect(key.startsWith('aiStatus.')).toBe(true);
     }
