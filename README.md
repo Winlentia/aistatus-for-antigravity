@@ -35,7 +35,7 @@ Monitor **Daily & Weekly** `Gemini` / `Claude` quota limits with reset countdown
 
 ### Alerts, Sound Controls & In-Panel Settings
 
-Quickly toggle desktop/sound notifications, adjust master volume (with optional **300% Boost**), test separate **Finished** and **Needs Input** chimes, or customize polling, workspace scope, alert triggers, and macOS native notification channels without leaving the sidebar.
+Quickly toggle desktop/sound notifications, adjust master volume (with optional **300% Boost**), test separate **Finished** and **Needs Input** chimes, or customize polling, workspace scope, **Status Bar** items, alert triggers, and macOS native notification channels without leaving the sidebar.
 
 <table>
   <tr>
@@ -44,11 +44,20 @@ Quickly toggle desktop/sound notifications, adjust master volume (with optional 
       <sub><strong>Alerts &amp; Sound Panel</strong> — Sticky bottom drawer with notification toggles, 300% volume boost, and split Finished / Needs Input sound presets.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="media/screenshots/settings-view.png" alt="In-panel Settings view" width="320" /><br />
-      <sub><strong>In-Panel Settings</strong> — Polling interval, warning/critical thresholds, current-project scope, alert triggers, and macOS native notification options.</sub>
+      <img src="media/screenshots/settings-view.jpg" alt="In-panel Settings view" width="320" /><br />
+      <sub><strong>In-Panel Settings</strong> — Polling interval, warning/critical thresholds, current-project scope, customizable Status Bar toggles with Save button, alert triggers, and macOS native notification options.</sub>
     </td>
   </tr>
 </table>
+
+### Customizable Status Bar
+
+Keep live Antigravity telemetry visible at a glance in a single unified right-hand **Status Bar** item — showing connection state, active thinking/waiting status, chat context usage, active-tab Daily &amp; Weekly quota, and workspace + Git branch, with a full hover tooltip and one-click sidebar focus. Toggle any segment on or off from **Settings → Status Bar** or `aiStatus.statusBarShow*`.
+
+<p align="center">
+  <img src="media/screenshots/status-bar.png" alt="AIStatus unified right Status Bar item" width="600" /><br />
+  <sub><strong>Unified Status Bar</strong> — Single right-aligned status bar item combining connection status, active chat context, Daily &amp; Weekly quota, and project / Git branch.</sub>
+</p>
 
 ---
 
@@ -56,8 +65,10 @@ Quickly toggle desktop/sound notifications, adjust master volume (with optional 
 
 - **Quota Limits**
   - Dedicated `Gemini` and `Claude` model-group tabs with **Daily** and **Weekly** progress meters and reset countdowns.
-  - Status Bar quota summary pill with hover tooltip and one-click sidebar focus.
   - Configurable warning and critical remaining-quota thresholds.
+- **Customizable Status Bar**
+  - Unified right-hand **Status Bar** item displaying connection status (`ai: Listening`), live activity (`Thinking...` / `Waiting...`), active chat context (`Ctx`), active-tab Daily & Weekly quota (`D % · W %`), and workspace + Git branch (`🔀 project - branch`), with hover tooltip and one-click sidebar focus.
+  - Show or hide any segment individually via **Settings → Status Bar** (with Save button) or VS Code Settings (`aiStatus.statusBarShow*`).
 - **Active Chat Context & Recent-Chat Switcher**
   - Live context token usage meter, active chat title, and selected model indicator.
   - Quick refresh action and workspace-aware recent-chat switching with click-to-route navigation.
