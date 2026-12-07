@@ -63,9 +63,11 @@ export function HeaderBar({
     <header
       style={{
         display: 'flex',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
-        gap: 'var(--space-sm)',
+        rowGap: 'var(--space-xs)',
+        columnGap: 'var(--space-sm)',
         width: '100%',
         minWidth: 0,
         padding: 'var(--space-sm) var(--space-md)',
@@ -79,7 +81,8 @@ export function HeaderBar({
           alignItems: 'center',
           gap: 'var(--space-sm)',
           minWidth: 0,
-          flex: 1,
+          maxWidth: '100%',
+          flex: '0 1 auto',
         }}
       >
         <span
@@ -105,10 +108,11 @@ export function HeaderBar({
         <div
           style={{
             display: 'flex',
+            flexWrap: 'wrap',
             alignItems: 'center',
-            gap: 'var(--space-xs)',
+            rowGap: '2px',
+            columnGap: 'var(--space-xs)',
             minWidth: 0,
-            flex: 1,
           }}
         >
           <span
@@ -146,9 +150,8 @@ export function HeaderBar({
                   fontWeight: 500,
                   fontSize: '12px',
                   lineHeight: '18px',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
+                  whiteSpace: 'normal',
+                  overflowWrap: 'anywhere',
                   minWidth: 0,
                 }}
               >
@@ -165,6 +168,7 @@ export function HeaderBar({
           alignItems: 'center',
           gap: 'var(--space-xs)',
           flexShrink: 0,
+          marginLeft: 'auto',
         }}
       >
         <StatusPill variant={pillVariant} />

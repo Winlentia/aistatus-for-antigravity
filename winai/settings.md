@@ -36,7 +36,7 @@
 - **worker_model:** gemini-4-hydrogen-high
 - **verifier_model:** gemini-4-hydrogen-medium
 - **tester_model:** gemini-4-hydrogen-high
-- **reviewer_model:** pro
+- **reviewer_model:** gemini-4-hydrogen-high
 
 ## What Each Setting Controls
 

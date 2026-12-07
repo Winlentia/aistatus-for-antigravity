@@ -2,7 +2,7 @@
   "name": "aistatus-for-antigravity",
   "displayName": "AIStatus for Antigravity",
   "description": "Compact dark-mode sidebar companion for Antigravity: daily & weekly quota limits, active chat context, live activity thinks, sound/desktop alerts, and MD previewer.",
-  "version": "0.1.13",
+  "version": "0.1.15",
   "publisher": "winlentia",
   "license": "MIT",
   "icon": "media/icon.png",

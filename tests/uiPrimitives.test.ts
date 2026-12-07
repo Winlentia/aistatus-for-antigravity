@@ -498,7 +498,7 @@ describe('package.json dark-only themeMode schema contract', () => {
 });
 
 describe('HeaderBar workspace project name SSR contracts', () => {
-  it('renders muted ellipsized project name with title tooltip next to non-truncating AIStatus', () => {
+  it('renders muted wrapping project name with title tooltip next to non-truncating AIStatus', () => {
     const html = renderToStaticMarkup(
       React.createElement(HeaderBar, {
         workspaceName: 'aistatus-for-antigravity',
@@ -509,14 +509,42 @@ describe('HeaderBar workspace project name SSR contracts', () => {
       }),
     );
 
+    expect(html).toContain('flex-wrap:wrap');
+    expect(html).toContain('margin-left:auto');
     expect(html).toContain('AIStatus');
     expect(html).toContain('flex-shrink:0');
     expect(html).toContain('data-testid="header-workspace-name"');
     expect(html).toContain('title="aistatus-for-antigravity"');
     expect(html).toContain('>aistatus-for-antigravity<');
     expect(html).toContain('color:var(--color-on-surface-variant)');
-    expect(html).toContain('text-overflow:ellipsis');
+    expect(html).toContain('white-space:normal');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).not.toContain('text-overflow:ellipsis');
     expect(html).toContain('>-<');
+  });
+
+  it('trims whitespace around workspaceName and preserves wrapping styles in floating mode with long unbroken names', () => {
+    const longName = 'super-long-monorepo-workspace-folder-name-without-spaces';
+    const html = renderToStaticMarkup(
+      React.createElement(HeaderBar, {
+        workspaceName: `  ${longName}  `,
+        connectionStatus: 'connected',
+        agentStatus: 'idle',
+        windowMode: 'floating',
+        alwaysOnTop: true,
+        onRefresh: vi.fn(),
+        onToggleAlwaysOnTop: vi.fn(),
+        onOpenSettings: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain(`title="${longName}"`);
+    expect(html).toContain(`>${longName}<`);
+    expect(html).toContain('flex:0 1 auto');
+    expect(html).toContain('max-width:100%');
+    expect(html).toContain('flex-wrap:wrap');
+    expect(html).toContain('overflow-wrap:anywhere');
+    expect(html).not.toContain('text-overflow:ellipsis');
   });
 
   it('omits separator and project name when workspaceName is null, undefined, or blank', () => {

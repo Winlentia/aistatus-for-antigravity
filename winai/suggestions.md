@@ -2018,3 +2018,28 @@ None found.
   - **Edge Case Scenario:** Because VS Code offers no API to read an auxiliary window's always-on-top state, toggling it outside AIStatus leaves `this.floatingAlwaysOnTop` temporarily out of sync until clicked once.
   - **Impact:** Minor UI indicator mismatch until re-synced (explicit enable/disable commands ensure re-convergence on click).
   - **Suggested Handling:** Document as a VS Code API limitation and keep explicit `enableWindowAlwaysOnTop` / `disableWindowAlwaysOnTop` calls.
+
+
+## Review: BUG-004 (2026-12-07)
+
+> Scope: `src/webview/components/HeaderBar.tsx`, `tests/uiPrimitives.test.ts`
+
+### Security Checker Findings
+
+None found.
+
+### Bug Hunter Findings
+
+- [ ] **[Medium]** `src/webview/components/HeaderBar.tsx:78-163` — **Dangling `-` separator and premature full-block wrap of `workspaceName`**: Because `AIStatus`, `-`, and `header-workspace-name` are three separate flex items inside an inner `display: flex; flexWrap: 'wrap'` container, CSS Flexbox wraps the entire `workspaceName` span onto Line 2 once its single-line `max-content` width exceeds the remaining space after `AIStatus -`, leaving a dangling trailing hyphen (`AIStatus -`) on Line 1 while `alignItems: 'center'` vertically detaches the 24×24 `[ai]` badge across wrapped lines.
+  - **Recommendation:** Use `alignItems: 'flex-start'` on the left brand container (`HeaderBar.tsx:78-86`) and replace the inner flex wrapper (`HeaderBar.tsx:108-162`) with normal inline text flow (`<div>` with `minWidth: 0`, `lineHeight: '18px'`, `overflowWrap: 'anywhere'`) containing inline `<span>` elements so `workspaceName` flows directly after `AIStatus -` and wraps cleanly without stranding `-`.
+- [ ] **[Low]** `src/webview/components/HeaderBar.tsx:63-76` — **`<header>` lacks `flexShrink: 0` inside `App`'s `100vh` flex column**: Now that `<header>` can wrap to 2–3 lines, inheriting `flex-shrink: 1` inside `App.tsx:353-376` (`height: 100vh; display: flex; flex-direction: column; overflow: hidden`) allows Flexbox to compress `<header>` below its wrapped content height in compact floating windows, overflowing text/controls onto `<main>`.
+  - **Recommendation:** Add `flexShrink: 0` to `<header>`'s inline style in `src/webview/components/HeaderBar.tsx:64-76`.
+
+### Edge Case Finder Findings
+
+- [ ] **[Medium]** `src/webview/components/HeaderBar.tsx:165-173` — **Right-hand controls can clip in ultra-narrow sidebars (< ~225px)**: When `StatusPill` displays wider labels (`Disconnected`, `Connecting...`, `Needs Input`) alongside 3 `IconButton`s (`Refresh`, `Pop-out`/`Pin`, `Settings`), the right controls container (`flexShrink: 0`, no `flexWrap: 'wrap'` or `maxWidth: '100%'`) requires ~225–234px and can clip the `Settings` button against `App.tsx:360`'s `overflow: 'hidden'` at VS Code's minimum sidebar widths (~170–220px).
+  - **Recommendation:** Add `flexWrap: 'wrap'`, `justifyContent: 'flex-end'`, and `maxWidth: '100%'` to the right-hand controls container (`HeaderBar.tsx:165-173`).
+- [ ] **[Low]** `src/webview/components/HeaderBar.tsx:113` — **Off-scale `rowGap: '2px'`**: Hardcoded `2px` departs from the strict 4px spacing scale in `winai/design/DesignSystem.md` and `winai/design/StyleGuideDarkTheme.md`.
+  - **Recommendation:** Replace `rowGap: '2px'` with `var(--space-xs)` (4px) or `0` (or remove if switching to inline text flow).
+- [ ] **[Low]** `tests/uiPrimitives.test.ts:500-566` — **Unscoped whole-HTML substring assertions and missing empty/whitespace edge cases**: `expect(html).toContain(...)` assertions on `flex-wrap:wrap`, `flex-shrink:0`, and `color:var(--color-on-surface-variant)` match unrelated elements and do not assert the absence of `overflow:hidden` or `white-space:nowrap` specifically on `data-testid="header-workspace-name"`; the omission test also omits `''` and `'\t\n'`.
+  - **Recommendation:** Scope style assertions directly to the `<header ...>`, `AIStatus`, and `data-testid="header-workspace-name"` tags and add `''` and `'\t\n'` to the omission loop.
