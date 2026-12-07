@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { HeaderBar } from '../src/webview/components/HeaderBar';
 import { IconButton } from '../src/webview/components/ui/IconButton';
 import { ProgressBar } from '../src/webview/components/ui/ProgressBar';
 import { SectionCard } from '../src/webview/components/ui/SectionCard';
@@ -493,5 +494,46 @@ describe('package.json dark-only themeMode schema contract', () => {
     expect(themeModeProp.default).toBe('dark');
     expect(themeModeProp.enum).toEqual(['auto', 'light', 'dark']);
     expect(themeModeProp.deprecationMessage).toBeTruthy();
+  });
+});
+
+describe('HeaderBar workspace project name SSR contracts', () => {
+  it('renders muted ellipsized project name with title tooltip next to non-truncating AIStatus', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(HeaderBar, {
+        workspaceName: 'aistatus-for-antigravity',
+        connectionStatus: 'connected',
+        agentStatus: 'thinking',
+        onRefresh: vi.fn(),
+        onOpenSettings: vi.fn(),
+      }),
+    );
+
+    expect(html).toContain('AIStatus');
+    expect(html).toContain('flex-shrink:0');
+    expect(html).toContain('data-testid="header-workspace-name"');
+    expect(html).toContain('title="aistatus-for-antigravity"');
+    expect(html).toContain('>aistatus-for-antigravity<');
+    expect(html).toContain('color:var(--color-on-surface-variant)');
+    expect(html).toContain('text-overflow:ellipsis');
+    expect(html).toContain('>-<');
+  });
+
+  it('omits separator and project name when workspaceName is null, undefined, or blank', () => {
+    for (const workspaceName of [null, undefined, '   ']) {
+      const html = renderToStaticMarkup(
+        React.createElement(HeaderBar, {
+          workspaceName,
+          connectionStatus: 'connected',
+          agentStatus: 'idle',
+          onRefresh: vi.fn(),
+          onOpenSettings: vi.fn(),
+        }),
+      );
+
+      expect(html).toContain('AIStatus');
+      expect(html).not.toContain('data-testid="header-workspace-name"');
+      expect(html).not.toContain('>-<');
+    }
   });
 });

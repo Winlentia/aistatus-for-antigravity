@@ -41,6 +41,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const workspaceInfoResolver = new WorkspaceInfoResolver({
     onChange: (workspaceInfo) => {
       statusBarController.setWorkspaceInfo(workspaceInfo);
+      sidebarProvider.setWorkspaceName(workspaceInfo?.folderName ?? null);
     },
   });
   const antigravityClient = new AntigravityClient({

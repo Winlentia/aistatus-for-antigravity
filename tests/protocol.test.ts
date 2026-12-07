@@ -113,6 +113,7 @@ describe('shared types factories', () => {
       themeMode: 'light',
     });
 
+    expect(state.workspaceName).toBeNull();
     expect(state.connectionStatus).toBe('disconnected');
     expect(state.connectionMessage).toBe(
       'Waiting for Antigravity language server',
@@ -189,6 +190,16 @@ describe('isHostToWebviewMessage', () => {
 
     expect(
       isHostToWebviewMessage({
+        type: 'state:update',
+        payload: {
+          ...createInitialExtensionState(),
+          workspaceName: 'aistatus-for-antigravity',
+        },
+      }),
+    ).toBe(true);
+
+    expect(
+      isHostToWebviewMessage({
         type: 'ui:openSettings',
       }),
     ).toBe(true);
@@ -230,6 +241,13 @@ describe('isHostToWebviewMessage', () => {
       { type: 'unknown:event' },
       { type: 'state:update', payload: null },
       { type: 'state:update', payload: [] },
+      {
+        type: 'state:update',
+        payload: {
+          ...createInitialExtensionState(),
+          workspaceName: 123,
+        },
+      },
       {
         type: 'state:update',
         payload: {

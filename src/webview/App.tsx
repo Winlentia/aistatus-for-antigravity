@@ -126,6 +126,7 @@ export function App() {
         case 'state:update':
           setState({
             ...message.payload,
+            workspaceName: message.payload.workspaceName ?? null,
             recentChats: message.payload.recentChats ?? [],
             pinnedCascadeId: message.payload.pinnedCascadeId ?? null,
             subagents: message.payload.subagents ?? [],
@@ -362,6 +363,7 @@ export function App() {
       }}
     >
       <HeaderBar
+        workspaceName={state.workspaceName}
         connectionStatus={state.connectionStatus}
         agentStatus={state.agentStatus}
         isRefreshing={isRefreshing}

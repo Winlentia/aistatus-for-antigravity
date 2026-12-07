@@ -493,4 +493,61 @@ describe('SidebarViewProvider MD Previewer integration', () => {
 
     provider.dispose();
   });
+
+  it('propagates workspaceName on webview:ready and updates when workspace folders change', async () => {
+    const provider = new SidebarViewProvider(
+      vscodeMocks.MockUri.file('/ext') as unknown as vscode.Uri,
+      {
+        settingsService: createMockSettingsService(),
+        mdPreviewService: createMockMdPreviewService() as unknown as MdPreviewService,
+      },
+    );
+
+    const mockView = createMockWebviewView();
+    provider.resolveWebviewView(mockView.view);
+
+    await mockView.emitMessage({ type: 'webview:ready' });
+    expect(mockView.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'state:update',
+        payload: expect.objectContaining({
+          workspaceName: 'project-a',
+        }),
+      }),
+    );
+
+    // Switching primary workspace folder updates and pushes state
+    mockView.postMessage.mockClear();
+    vscodeMocks.workspaceState.workspaceFolders = [
+      {
+        uri: vscodeMocks.MockUri.file('/workspace/project-renamed'),
+        name: 'project-renamed',
+        index: 0,
+      },
+    ];
+    provider.updateWorkspaceFolders();
+    expect(mockView.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'state:update',
+        payload: expect.objectContaining({
+          workspaceName: 'project-renamed',
+        }),
+      }),
+    );
+
+    // Closing all workspace folders resets workspaceName to null
+    mockView.postMessage.mockClear();
+    vscodeMocks.workspaceState.workspaceFolders = undefined;
+    provider.updateWorkspaceFolders();
+    expect(mockView.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        type: 'state:update',
+        payload: expect.objectContaining({
+          workspaceName: null,
+        }),
+      }),
+    );
+
+    provider.dispose();
+  });
 });

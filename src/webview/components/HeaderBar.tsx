@@ -7,6 +7,7 @@ import type {
 import { IconButton, StatusPill, type StatusPillVariant } from './ui';
 
 export interface HeaderBarProps {
+  workspaceName?: string | null;
   connectionStatus: ConnectionStatus;
   agentStatus: AgentActivityStatus;
   isRefreshing?: boolean;
@@ -44,6 +45,7 @@ export function mapHeaderStatusPillVariant(
 }
 
 export function HeaderBar({
+  workspaceName,
   connectionStatus,
   agentStatus,
   isRefreshing = false,
@@ -55,6 +57,7 @@ export function HeaderBar({
   onOpenSettings,
 }: HeaderBarProps) {
   const pillVariant = mapHeaderStatusPillVariant(connectionStatus, agentStatus);
+  const normalizedWorkspaceName = workspaceName?.trim() || null;
 
   return (
     <header
@@ -99,20 +102,61 @@ export function HeaderBar({
         >
           ai
         </span>
-        <span
+        <div
           style={{
-            color: 'var(--color-on-surface)',
-            fontWeight: 700,
-            fontSize: '13px',
-            lineHeight: '18px',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-xs)',
             minWidth: 0,
+            flex: 1,
           }}
         >
-          AIStatus
-        </span>
+          <span
+            style={{
+              color: 'var(--color-on-surface)',
+              fontWeight: 700,
+              fontSize: '13px',
+              lineHeight: '18px',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            AIStatus
+          </span>
+          {normalizedWorkspaceName && (
+            <>
+              <span
+                aria-hidden="true"
+                style={{
+                  color: 'var(--color-on-surface-variant)',
+                  fontWeight: 500,
+                  fontSize: '12px',
+                  lineHeight: '18px',
+                  flexShrink: 0,
+                  userSelect: 'none',
+                }}
+              >
+                -
+              </span>
+              <span
+                data-testid="header-workspace-name"
+                title={normalizedWorkspaceName}
+                style={{
+                  color: 'var(--color-on-surface-variant)',
+                  fontWeight: 500,
+                  fontSize: '12px',
+                  lineHeight: '18px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                  minWidth: 0,
+                }}
+              >
+                {normalizedWorkspaceName}
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
       <div

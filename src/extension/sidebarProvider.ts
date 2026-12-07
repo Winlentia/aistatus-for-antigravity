@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   type AlertSettings,
   type ExtensionSettings,
@@ -32,6 +33,15 @@ export interface SidebarViewProviderOptions {
   onRefreshChatRequested?: () => Promise<void> | void;
   onSelectChatRequested?: (cascadeId: string | null) => Promise<void> | void;
   onDebugLog?: (message: string) => void;
+}
+
+function resolvePrimaryWorkspaceName(): string | null {
+  const folder = vscode.workspace.workspaceFolders?.[0];
+  if (!folder) {
+    return null;
+  }
+  const rawName = (folder.name || path.basename(folder.uri.fsPath)).trim();
+  return rawName.length > 0 ? rawName : null;
 }
 
 function areSettingsEqual(a: ExtensionSettings, b: ExtensionSettings): boolean {
@@ -112,6 +122,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     this.onDebugLog = options.onDebugLog;
     this.state = {
       ...createInitialExtensionState(this.settingsService.getSettings()),
+      workspaceName: resolvePrimaryWorkspaceName(),
       mdPreview: this.mdPreviewService.getState(),
     };
   }
@@ -199,6 +210,18 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     await this.mdPreviewService.initialize();
   }
 
+  public setWorkspaceName(workspaceName: string | null): void {
+    const normalized = workspaceName?.trim() || null;
+    if (this.state.workspaceName === normalized) {
+      return;
+    }
+    this.state = {
+      ...this.state,
+      workspaceName: normalized,
+    };
+    this.pushState();
+  }
+
   public updateWorkspaceFolders(): void {
     const localResourceRoots = this.getLocalResourceRoots();
     if (this.view) {
@@ -215,6 +238,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
         localResourceRoots,
       };
     }
+    this.setWorkspaceName(resolvePrimaryWorkspaceName());
     void this.mdPreviewService.handleWorkspaceFoldersChanged();
   }
 
@@ -528,6 +552,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       case 'webview:ready': {
         this.state = {
           ...this.state,
+          workspaceName: resolvePrimaryWorkspaceName(),
           mdPreview: this.mdPreviewService.getState(),
         };
         const targetWebview =

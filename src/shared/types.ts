@@ -291,6 +291,7 @@ export type StatusBarVisibilitySettings = Pick<
 export type ExtensionSettings = AlertSettings;
 
 export interface ExtensionState {
+  workspaceName: string | null;
   connectionStatus: ConnectionStatus;
   connectionMessage: string;
   agentStatus: AgentActivityStatus;
@@ -384,6 +385,7 @@ export function createInitialExtensionState(
   settingsOverrides?: Partial<AlertSettings>,
 ): ExtensionState {
   return {
+    workspaceName: null,
     connectionStatus: 'disconnected',
     connectionMessage: 'Waiting for Antigravity language server',
     agentStatus: 'idle',

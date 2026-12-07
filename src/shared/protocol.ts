@@ -292,6 +292,9 @@ export function isHostToWebviewMessage(
         return false;
       }
       return (
+        (payload.workspaceName === undefined ||
+          payload.workspaceName === null ||
+          typeof payload.workspaceName === 'string') &&
         isOneOf(CONNECTION_STATUSES, payload.connectionStatus) &&
         isOneOf(AGENT_ACTIVITY_STATUSES, payload.agentStatus) &&
         isProviderId(payload.selectedProvider) &&
