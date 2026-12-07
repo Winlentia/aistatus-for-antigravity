@@ -491,7 +491,9 @@ describe('ActiveChatCard title/model preview and workspace-gated click routing',
     });
     expect(withoutIdentity).toContain('>Context</span>');
     expect(withoutIdentity).not.toContain('Refactor chat routing');
-    expect(withoutIdentity).not.toContain('<button');
+    expect(withoutIdentity).not.toMatch(
+      /<button[^>]*aria-label="[^"]*Open chat[^"]*"/,
+    );
   });
 
   it('renders an Open chat button only when matchesWorkspace is true and onOpenChat is provided', () => {
@@ -523,20 +525,26 @@ describe('ActiveChatCard title/model preview and workspace-gated click routing',
       onOpenChat,
     });
     expect(nonMatchedHtml).toContain('Workspace chat');
-    expect(nonMatchedHtml).not.toContain('<button');
+    expect(nonMatchedHtml).not.toMatch(
+      /<button[^>]*aria-label="[^"]*Open chat[^"]*"/,
+    );
 
     const unknownMatchHtml = renderActiveChat({
       activeChat: { ...matchedChat, matchesWorkspace: undefined },
       onOpenChat,
     });
     expect(unknownMatchHtml).toContain('Workspace chat');
-    expect(unknownMatchHtml).not.toContain('<button');
+    expect(unknownMatchHtml).not.toMatch(
+      /<button[^>]*aria-label="[^"]*Open chat[^"]*"/,
+    );
 
     const noHandlerHtml = renderActiveChat({
       activeChat: matchedChat,
     });
     expect(noHandlerHtml).toContain('Workspace chat');
-    expect(noHandlerHtml).not.toContain('<button');
+    expect(noHandlerHtml).not.toMatch(
+      /<button[^>]*aria-label="[^"]*Open chat[^"]*"/,
+    );
   });
 });
 

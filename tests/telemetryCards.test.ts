@@ -105,8 +105,11 @@ function renderLimitsCard(overrides: Partial<LimitsCardProps> = {}): string {
   return renderToStaticMarkup(React.createElement(LimitsCard, props));
 }
 
-function renderActiveChatCard(activeChat: ActiveChatContext | null): string {
-  const props: ActiveChatCardProps = { activeChat };
+function renderActiveChatCard(
+  activeChat: ActiveChatContext | null,
+  overrides: Partial<ActiveChatCardProps> = {},
+): string {
+  const props: ActiveChatCardProps = { activeChat, ...overrides };
   return renderToStaticMarkup(React.createElement(ActiveChatCard, props));
 }
 
@@ -365,6 +368,82 @@ describe('LimitsCard', () => {
     expect(html).toContain('Resets now');
     expect(html).toContain('Reset —');
   });
+
+  it('renders collapse toggle with aria-expanded="true" and omits collapsed summary when expanded', () => {
+    const html = renderLimitsCard({ selectedProvider: 'gemini', collapsed: false });
+
+    expect(html).toMatch(
+      /<button[^>]*aria-expanded="true"[^>]*aria-controls="section-limits-body"[^>]*aria-label="Collapse LIMITS"/,
+    );
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('id="limits-tabpanel"');
+    expect(html).not.toContain('data-testid="limits-collapsed-summary"');
+  });
+
+  it('renders compact D/W summary and hides provider tabs and meters when collapsed', () => {
+    const geminiHtml = renderLimitsCard({ selectedProvider: 'gemini', collapsed: true });
+
+    expect(geminiHtml).toMatch(
+      /<button[^>]*aria-expanded="false"[^>]*aria-controls="section-limits-body"[^>]*aria-label="Expand LIMITS"/,
+    );
+    expect(geminiHtml).not.toContain('role="tablist"');
+    expect(geminiHtml).not.toContain('id="limits-tabpanel"');
+    expect(geminiHtml).not.toContain('role="progressbar"');
+    expect(geminiHtml).toContain('data-testid="limits-collapsed-summary"');
+    expect(geminiHtml).toContain('class="type-mono-sm tabular-nums"');
+    expect(geminiHtml).toContain(
+      'D <strong style="color:var(--color-primary-container)">71%</strong>',
+    );
+    expect(geminiHtml).toContain('<span aria-hidden="true">-</span>');
+    expect(geminiHtml).toContain(
+      'W <strong style="color:var(--color-secondary)">70%</strong>',
+    );
+
+    const claudeHtml = renderLimitsCard({ selectedProvider: 'claude', collapsed: true });
+    expect(claudeHtml).toContain(
+      'D <strong style="color:var(--color-primary-container)">75%</strong>',
+    );
+    expect(claudeHtml).toContain(
+      'W <strong style="color:var(--color-secondary)">70%</strong>',
+    );
+  });
+
+  it('applies var(--color-error) in collapsed summary when remaining drops at or below warning threshold', () => {
+    const html = renderLimitsCard({
+      selectedProvider: 'gemini',
+      warningThresholdPct: 80,
+      collapsed: true,
+      limits: makeLimits({
+        gemini: {
+          daily: makePool({ percentage: 85 }),
+          weekly: makePool({ percentage: 80 }),
+        },
+      }),
+    });
+
+    expect(html).toContain('D <strong style="color:var(--color-error)">15%</strong>');
+    expect(html).toContain('W <strong style="color:var(--color-error)">20%</strong>');
+  });
+
+  it('renders -- in collapsed summary when Daily or Weekly pool is unavailable', () => {
+    const html = renderLimitsCard({
+      selectedProvider: 'gemini',
+      collapsed: true,
+      limits: makeLimits({
+        gemini: {
+          daily: makePool({ available: false, limit: 200, percentage: 0 }),
+          weekly: makePool({ available: undefined, limit: 0, percentage: 0 }),
+        },
+      }),
+    });
+
+    expect(html).toContain(
+      'D <strong style="color:var(--color-on-surface-variant)">--</strong>',
+    );
+    expect(html).toContain(
+      'W <strong style="color:var(--color-on-surface-variant)">--</strong>',
+    );
+  });
 });
 
 describe('ActiveChatCard', () => {
@@ -420,6 +499,129 @@ describe('ActiveChatCard', () => {
     expect(html).toContain('<strong style="color:var(--color-tertiary)">100.0%</strong>');
     expect(html).toContain('aria-valuenow="100"');
     expect(html).toContain('width:100%');
+  });
+
+  it('adds flex-shrink:0 on the outer wrapper in both expanded and collapsed states', () => {
+    const emptyExpanded = renderActiveChatCard(null);
+    const emptyCollapsed = renderActiveChatCard(null, { collapsed: true });
+    const populatedCollapsed = renderActiveChatCard(
+      {
+        usedTokens: 194_840,
+        maxTokens: 512_000,
+        percentage: 38.1,
+        formattedUsage: '194.8k/512k',
+      },
+      { collapsed: true },
+    );
+
+    expect(emptyExpanded).toMatch(/^<div style="min-width:0;flex-shrink:0">/);
+    expect(emptyCollapsed).toMatch(/^<div style="min-width:0;flex-shrink:0">/);
+    expect(populatedCollapsed).toMatch(/^<div style="min-width:0;flex-shrink:0">/);
+  });
+
+  it('uses History icon on Switch active chat button distinct from SectionCard collapse chevron', () => {
+    const html = renderActiveChatCard(
+      {
+        cascadeId: 'chat-1',
+        usedTokens: 100_000,
+        maxTokens: 512_000,
+        percentage: 19.5,
+        formattedUsage: '100k/512k',
+      },
+      {
+        recentChats: [
+          {
+            cascadeId: 'chat-1',
+            title: 'Current chat',
+            status: 'idle',
+            updatedAt: FIXED_NOW_MS,
+            matchesWorkspace: true,
+          },
+        ],
+      },
+    );
+
+    const switchButtonMatch = html.match(
+      /<button[^>]*aria-label="Switch active chat"[^>]*>[\s\S]*?<\/button>/,
+    );
+    expect(switchButtonMatch).not.toBeNull();
+    expect(switchButtonMatch?.[0]).toContain('lucide-history');
+    expect(switchButtonMatch?.[0]).not.toContain('lucide-chevron-down');
+    expect(html).toMatch(
+      /<button[^>]*aria-expanded="true"[^>]*aria-controls="section-active-chat-body"[^>]*aria-label="Collapse ACTIVE CHAT"[^>]*>(?:(?!<\/button>)[\s\S])*lucide-chevron-down(?:(?!<\/button>)[\s\S])*<\/button>/,
+    );
+  });
+
+  it('renders context usage and stacked model label in header when collapsed', () => {
+    const expandedHtml = renderActiveChatCard({
+      usedTokens: 194_840,
+      maxTokens: 512_000,
+      percentage: 38.1,
+      formattedUsage: '194.8k/512k',
+      modelLabel: 'Gemini 3.1 Pro (High)',
+    });
+    expect(expandedHtml).not.toContain('data-testid="active-chat-collapsed-summary"');
+
+    const collapsedHtml = renderActiveChatCard(
+      {
+        usedTokens: 194_840,
+        maxTokens: 512_000,
+        percentage: 38.1,
+        formattedUsage: '194.8k/512k',
+        modelLabel: 'Gemini 3.1 Pro (High)',
+      },
+      { collapsed: true },
+    );
+
+    expect(collapsedHtml).toMatch(
+      /<button[^>]*aria-expanded="false"[^>]*aria-controls="section-active-chat-body"[^>]*aria-label="Expand ACTIVE CHAT"/,
+    );
+    expect(collapsedHtml).not.toContain('role="progressbar"');
+    expect(collapsedHtml).not.toContain('>Context</span>');
+    expect(collapsedHtml).toContain('data-testid="active-chat-collapsed-summary"');
+    expect(collapsedHtml).toContain('class="type-mono-sm tabular-nums"');
+    expect(collapsedHtml).toContain('<span>194.8k/512k</span>');
+    expect(collapsedHtml).toContain(
+      '<strong style="color:var(--color-tertiary)">38.1%</strong>',
+    );
+    expect(collapsedHtml).toMatch(
+      /<span[^>]*data-testid="active-chat-collapsed-model"[^>]*class="type-label-md"[^>]*title="Gemini 3\.1 Pro \(High\)"[^>]*style="[^"]*color:var\(--color-on-surface-variant\)[^"]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap[^"]*">Gemini 3\.1 Pro \(High\)<\/span>/,
+    );
+  });
+
+  it('omits collapsed summary when activeChat is null and omits 0.0% when token metrics are unavailable', () => {
+    const nullCollapsedHtml = renderActiveChatCard(null, { collapsed: true });
+    expect(nullCollapsedHtml).toMatch(/aria-expanded="false"/);
+    expect(nullCollapsedHtml).not.toContain('No active chat session');
+    expect(nullCollapsedHtml).not.toContain('data-testid="active-chat-collapsed-summary"');
+    expect(nullCollapsedHtml).not.toContain('data-testid="active-chat-collapsed-model"');
+
+    const modelOnlyCollapsedHtml = renderActiveChatCard(
+      {
+        usedTokens: 0,
+        maxTokens: 0,
+        percentage: 0,
+        formattedUsage: '—',
+        modelLabel: 'Claude Sonnet 4.5',
+      },
+      { collapsed: true },
+    );
+    expect(modelOnlyCollapsedHtml).toContain('data-testid="active-chat-collapsed-summary"');
+    expect(modelOnlyCollapsedHtml).not.toContain('0.0%');
+    expect(modelOnlyCollapsedHtml).toContain('data-testid="active-chat-collapsed-model"');
+    expect(modelOnlyCollapsedHtml).toContain('Claude Sonnet 4.5');
+
+    const emptyMetricsCollapsedHtml = renderActiveChatCard(
+      {
+        usedTokens: 0,
+        maxTokens: 0,
+        percentage: 0,
+        formattedUsage: '—',
+      },
+      { collapsed: true },
+    );
+    expect(emptyMetricsCollapsedHtml).not.toContain('0.0%');
+    expect(emptyMetricsCollapsedHtml).not.toContain('data-testid="active-chat-collapsed-summary"');
   });
 });
 

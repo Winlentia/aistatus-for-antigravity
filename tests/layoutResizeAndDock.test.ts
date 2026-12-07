@@ -34,10 +34,12 @@ vi.mock('../src/webview/vscodeApi', () => ({
 }));
 
 import {
+  ACTIVE_CHAT_COLLAPSED_DEFAULT,
   ACTIVITY_HEIGHT_DEFAULT,
   ACTIVITY_HEIGHT_MAX,
   ACTIVITY_HEIGHT_MIN,
   ALERTS_COLLAPSED_DEFAULT,
+  LIMITS_COLLAPSED_DEFAULT,
   MD_PREVIEW_HEIGHT_DEFAULT,
   MD_PREVIEW_HEIGHT_MAX,
   MD_PREVIEW_HEIGHT_MIN,
@@ -113,6 +115,8 @@ describe('readPersistedLayoutState', () => {
       activityFeedHeight: ACTIVITY_HEIGHT_DEFAULT,
       mdPreviewHeight: MD_PREVIEW_HEIGHT_DEFAULT,
       alertsCollapsed: ALERTS_COLLAPSED_DEFAULT,
+      limitsCollapsed: LIMITS_COLLAPSED_DEFAULT,
+      activeChatCollapsed: ACTIVE_CHAT_COLLAPSED_DEFAULT,
     };
 
     expect(readPersistedLayoutState()).toEqual(expectedDefaults);
@@ -128,11 +132,15 @@ describe('readPersistedLayoutState', () => {
         activityFeedHeight: 340,
         mdPreviewHeight: 480,
         alertsCollapsed: false,
+        limitsCollapsed: true,
+        activeChatCollapsed: true,
       }),
     ).toEqual({
       activityFeedHeight: 340,
       mdPreviewHeight: 480,
       alertsCollapsed: false,
+      limitsCollapsed: true,
+      activeChatCollapsed: true,
     });
 
     vscodeApiMock.reset({
@@ -140,27 +148,35 @@ describe('readPersistedLayoutState', () => {
       activityFeedHeight: 180,
       mdPreviewHeight: 260,
       alertsCollapsed: false,
+      limitsCollapsed: true,
+      activeChatCollapsed: false,
     });
 
     expect(readPersistedLayoutState()).toEqual({
       activityFeedHeight: 180,
       mdPreviewHeight: 260,
       alertsCollapsed: false,
+      limitsCollapsed: true,
+      activeChatCollapsed: false,
     });
     expect(vscodeApiMock.getState).toHaveBeenCalledTimes(1);
   });
 
-  it('clamps out-of-range dimensions and falls back for invalid alertsCollapsed', () => {
+  it('clamps out-of-range dimensions and falls back for invalid collapsed booleans', () => {
     expect(
       readPersistedLayoutState({
         activityFeedHeight: 10,
         mdPreviewHeight: 5000,
         alertsCollapsed: 'false',
+        limitsCollapsed: 'true',
+        activeChatCollapsed: 1,
       }),
     ).toEqual({
       activityFeedHeight: ACTIVITY_HEIGHT_MIN,
       mdPreviewHeight: MD_PREVIEW_HEIGHT_MAX,
       alertsCollapsed: ALERTS_COLLAPSED_DEFAULT,
+      limitsCollapsed: LIMITS_COLLAPSED_DEFAULT,
+      activeChatCollapsed: ACTIVE_CHAT_COLLAPSED_DEFAULT,
     });
 
     expect(
@@ -168,11 +184,15 @@ describe('readPersistedLayoutState', () => {
         activityFeedHeight: 900,
         mdPreviewHeight: 50,
         alertsCollapsed: true,
+        limitsCollapsed: true,
+        activeChatCollapsed: true,
       }),
     ).toEqual({
       activityFeedHeight: ACTIVITY_HEIGHT_MAX,
       mdPreviewHeight: MD_PREVIEW_HEIGHT_MIN,
       alertsCollapsed: true,
+      limitsCollapsed: true,
+      activeChatCollapsed: true,
     });
   });
 });
@@ -203,6 +223,27 @@ describe('patchPersistedWebviewState', () => {
       activityFeedHeight: 280,
       mdPreviewHeight: 410,
       alertsCollapsed: false,
+    });
+
+    patchPersistedWebviewState({ limitsCollapsed: true });
+    expect(vscodeApiMock.readRawState()).toEqual({
+      selectedProvider: 'claude',
+      customKey: 'keep-me',
+      activityFeedHeight: 280,
+      mdPreviewHeight: 410,
+      alertsCollapsed: false,
+      limitsCollapsed: true,
+    });
+
+    patchPersistedWebviewState({ activeChatCollapsed: true });
+    expect(vscodeApiMock.readRawState()).toEqual({
+      selectedProvider: 'claude',
+      customKey: 'keep-me',
+      activityFeedHeight: 280,
+      mdPreviewHeight: 410,
+      alertsCollapsed: false,
+      limitsCollapsed: true,
+      activeChatCollapsed: true,
     });
   });
 

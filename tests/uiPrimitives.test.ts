@@ -381,7 +381,7 @@ describe('ToggleSwitch SSR contracts', () => {
 });
 
 describe('SectionCard SSR contracts', () => {
-  it('renders dark card container with --color-border-subtle and uppercase header', () => {
+  it('renders dark card container with flexShrink: 0, --color-border-subtle, and uppercase header', () => {
     const html = renderToStaticMarkup(
       React.createElement(SectionCard, {
         title: 'Limits',
@@ -392,9 +392,11 @@ describe('SectionCard SSR contracts', () => {
       }),
     );
 
+    expect(html).toContain('flex-shrink:0');
     expect(html).toContain('background-color:var(--color-surface-container)');
     expect(html).toContain('border:1px solid var(--color-border-subtle)');
     expect(html).toContain('class="type-title-sm"');
+    expect(html).toContain('text-overflow:ellipsis');
     expect(html).toContain('Limits');
     expect(html).toContain('71%');
     expect(html).toContain('Body content');
@@ -413,9 +415,60 @@ describe('SectionCard SSR contracts', () => {
       }),
     );
 
+    expect(html).toContain('flex-shrink:0');
     expect(html).toContain('aria-expanded="false"');
     expect(html).toContain('aria-label="Expand Alerts &amp; Sound"');
     expect(html).not.toContain('Hidden settings');
+  });
+
+  it('renders headerMiddleSlot beside the non-truncating title in both collapsed and expanded states', () => {
+    const middleSlot = React.createElement(
+      'div',
+      { 'data-testid': 'middle-summary' },
+      '194.8k/512k 38.1%',
+    );
+
+    const collapsedHtml = renderToStaticMarkup(
+      React.createElement(SectionCard, {
+        title: 'Active Chat',
+        id: 'active-chat-card',
+        collapsible: true,
+        collapsed: true,
+        headerMiddleSlot: middleSlot,
+        rightSlot: React.createElement('button', { type: 'button' }, 'Switch'),
+        children: React.createElement('div', null, 'Expanded body'),
+      }),
+    );
+
+    expect(collapsedHtml).toContain('flex-shrink:0');
+    expect(collapsedHtml).toContain('data-testid="middle-summary"');
+    expect(collapsedHtml).toContain('194.8k/512k 38.1%');
+    expect(collapsedHtml).toContain('aria-expanded="false"');
+    expect(collapsedHtml).not.toContain('Expanded body');
+    expect(collapsedHtml).toContain('min-width:0;flex:1');
+    expect(collapsedHtml).toContain('white-space:nowrap');
+    expect(collapsedHtml).not.toContain('text-overflow:ellipsis');
+    expect(collapsedHtml.indexOf('Active Chat')).toBeLessThan(
+      collapsedHtml.indexOf('data-testid="middle-summary"'),
+    );
+    expect(collapsedHtml.indexOf('data-testid="middle-summary"')).toBeLessThan(
+      collapsedHtml.indexOf('Switch'),
+    );
+
+    const expandedHtml = renderToStaticMarkup(
+      React.createElement(SectionCard, {
+        title: 'Active Chat',
+        id: 'active-chat-card',
+        collapsible: true,
+        collapsed: false,
+        headerMiddleSlot: middleSlot,
+        children: React.createElement('div', null, 'Expanded body'),
+      }),
+    );
+
+    expect(expandedHtml).toContain('aria-expanded="true"');
+    expect(expandedHtml).toContain('data-testid="middle-summary"');
+    expect(expandedHtml).toContain('Expanded body');
   });
 });
 

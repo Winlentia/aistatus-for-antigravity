@@ -18,6 +18,8 @@ export interface LimitsCardProps {
   selectedProvider: ProviderId;
   limits: Record<ProviderId, ProviderLimits>;
   warningThresholdPct: number;
+  collapsed?: boolean;
+  onToggleCollapse?: (collapsed: boolean) => void;
   onSelectProvider: (provider: ProviderId) => void;
 }
 
@@ -51,6 +53,52 @@ function formatResetText(pool: QuotaPool, nowMs: number): string {
   return `Resets in ${countdown}`;
 }
 
+interface QuotaPoolDisplay {
+  isUnavailable: boolean;
+  remainingPct: number;
+  isWarning: boolean;
+  text: string;
+  color: string;
+}
+
+function getQuotaPoolDisplay(
+  pool: QuotaPool,
+  accentVariant: 'secondary' | 'primary',
+  warningThresholdPct: number,
+): QuotaPoolDisplay {
+  const isUnavailable =
+    pool.available === false ||
+    (pool.available === undefined && pool.limit <= 0);
+
+  if (isUnavailable) {
+    return {
+      isUnavailable: true,
+      remainingPct: 0,
+      isWarning: false,
+      text: '--',
+      color: 'var(--color-on-surface-variant)',
+    };
+  }
+
+  const remainingPct = Number.isFinite(pool.percentage)
+    ? Math.min(100, Math.max(0, 100 - pool.percentage))
+    : 0;
+  const isWarning = isQuotaWarning(remainingPct, warningThresholdPct);
+  const color = isWarning
+    ? 'var(--color-error)'
+    : accentVariant === 'primary'
+      ? 'var(--color-primary-container)'
+      : 'var(--color-secondary)';
+
+  return {
+    isUnavailable: false,
+    remainingPct,
+    isWarning,
+    text: formatPercent(remainingPct / 100),
+    color,
+  };
+}
+
 function QuotaPoolRow({
   pool,
   providerLabel,
@@ -60,11 +108,9 @@ function QuotaPoolRow({
   nowMs,
 }: QuotaPoolRowProps) {
   const subtitle = pool.subtitle || defaultSubtitle;
-  const isUnavailable =
-    pool.available === false ||
-    (pool.available === undefined && pool.limit <= 0);
+  const display = getQuotaPoolDisplay(pool, accentVariant, warningThresholdPct);
 
-  if (isUnavailable) {
+  if (display.isUnavailable) {
     return (
       <div
         style={{
@@ -118,17 +164,7 @@ function QuotaPoolRow({
     );
   }
 
-  const remainingPct = Number.isFinite(pool.percentage)
-    ? Math.min(100, Math.max(0, 100 - pool.percentage))
-    : 0;
-  const isWarning = isQuotaWarning(remainingPct, warningThresholdPct);
   const resetText = formatResetText(pool, nowMs);
-
-  const valueColor = isWarning
-    ? 'var(--color-error)'
-    : accentVariant === 'primary'
-      ? 'var(--color-primary-container)'
-      : 'var(--color-secondary)';
 
   return (
     <div
@@ -177,17 +213,17 @@ function QuotaPoolRow({
           ) : null}
           <strong
             style={{
-              color: valueColor,
+              color: display.color,
             }}
           >
-            {formatPercent(remainingPct / 100)}
+            {display.text}
           </strong>
         </span>
       </div>
 
       <ProgressBar
-        value={remainingPct}
-        variant={isWarning ? 'error' : accentVariant}
+        value={display.remainingPct}
+        variant={display.isWarning ? 'error' : accentVariant}
         ariaLabel={`${providerLabel} ${pool.label} remaining`}
       />
 
@@ -238,13 +274,26 @@ export function LimitsCard({
   selectedProvider,
   limits,
   warningThresholdPct,
+  collapsed,
+  onToggleCollapse,
   onSelectProvider,
 }: LimitsCardProps) {
+  const [uncontrolledCollapsed, setUncontrolledCollapsed] = useState<boolean>(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const tabRefs = useRef<Record<ProviderId, HTMLButtonElement | null>>({
     gemini: null,
     claude: null,
   });
+
+  const isControlled = collapsed !== undefined;
+  const isCollapsed = isControlled ? collapsed : uncontrolledCollapsed;
+
+  const handleToggleCollapse = (nextCollapsed: boolean): void => {
+    if (!isControlled) {
+      setUncontrolledCollapsed(nextCollapsed);
+    }
+    onToggleCollapse?.(nextCollapsed);
+  };
 
   useEffect(() => {
     const intervalId = window.setInterval(() => {
@@ -292,6 +341,39 @@ export function LimitsCard({
 
   const activeLimits = limits[selectedProvider];
   const providerLabel = PROVIDER_LABELS[selectedProvider];
+  const dailySummary = getQuotaPoolDisplay(
+    activeLimits.daily,
+    'primary',
+    warningThresholdPct,
+  );
+  const weeklySummary = getQuotaPoolDisplay(
+    activeLimits.weekly,
+    'secondary',
+    warningThresholdPct,
+  );
+
+  const collapsedSummary = (
+    <span
+      data-testid="limits-collapsed-summary"
+      className="type-mono-sm tabular-nums"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '4px',
+        color: 'var(--color-on-surface-variant)',
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+      }}
+    >
+      <span>
+        D <strong style={{ color: dailySummary.color }}>{dailySummary.text}</strong>
+      </span>
+      <span aria-hidden="true">-</span>
+      <span>
+        W <strong style={{ color: weeklySummary.color }}>{weeklySummary.text}</strong>
+      </span>
+    </span>
+  );
 
   const providerSwitcher = (
     <div
@@ -363,7 +445,14 @@ export function LimitsCard({
   );
 
   return (
-    <SectionCard id="section-limits" title="LIMITS" rightSlot={providerSwitcher}>
+    <SectionCard
+      id="section-limits"
+      title="LIMITS"
+      rightSlot={isCollapsed ? collapsedSummary : providerSwitcher}
+      collapsible
+      collapsed={isCollapsed}
+      onToggleCollapse={handleToggleCollapse}
+    >
       <div
         role="tabpanel"
         id="limits-tabpanel"

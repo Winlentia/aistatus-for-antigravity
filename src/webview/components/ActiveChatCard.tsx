@@ -3,8 +3,8 @@ import {
   ArrowUpRight,
   Check,
   CheckCircle2,
-  ChevronDown,
   CircleDot,
+  History,
   Loader2,
   RefreshCw,
 } from 'lucide-react';
@@ -22,6 +22,8 @@ export interface ActiveChatCardProps {
   recentChats?: readonly RecentChatSummary[];
   pinnedCascadeId?: string | null;
   isRefreshing?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: (collapsed: boolean) => void;
   onOpenChat?: (cascadeId?: string) => void;
   onRefreshChat?: () => void;
   onSelectChat?: (cascadeId: string | null) => void;
@@ -75,10 +77,13 @@ export function ActiveChatCard({
   recentChats = [],
   pinnedCascadeId = null,
   isRefreshing = false,
+  collapsed,
+  onToggleCollapse,
   onOpenChat,
   onRefreshChat,
   onSelectChat,
 }: ActiveChatCardProps) {
+  const [uncontrolledCollapsed, setUncontrolledCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [switcherHovered, setSwitcherHovered] = useState(false);
@@ -87,6 +92,25 @@ export function ActiveChatCard({
     null,
   );
   const cardRef = useRef<HTMLDivElement | null>(null);
+
+  const isControlled = collapsed !== undefined;
+  const isCollapsed = isControlled ? collapsed : uncontrolledCollapsed;
+
+  const handleToggleCollapse = (nextCollapsed: boolean): void => {
+    if (!isControlled) {
+      setUncontrolledCollapsed(nextCollapsed);
+    }
+    if (nextCollapsed) {
+      setMenuOpen(false);
+    }
+    onToggleCollapse?.(nextCollapsed);
+  };
+
+  useEffect(() => {
+    if (isCollapsed) {
+      setMenuOpen(false);
+    }
+  }, [isCollapsed]);
 
   const visibleRecentChats = recentChats.slice(0, MAX_RECENT_CHATS);
   const showSwitcher =
@@ -161,7 +185,14 @@ export function ActiveChatCard({
               ? 'Switch active chat (Pinned)'
               : 'Switch active chat'
           }
-          onClick={() => setMenuOpen((prev) => !prev)}
+          onClick={() => {
+            if (isCollapsed) {
+              handleToggleCollapse(false);
+              setMenuOpen(true);
+              return;
+            }
+            setMenuOpen((prev) => !prev);
+          }}
           onMouseEnter={() => setSwitcherHovered(true)}
           onMouseLeave={() => setSwitcherHovered(false)}
           style={{
@@ -192,14 +223,7 @@ export function ActiveChatCard({
               'background-color var(--motion-state), color var(--motion-state), border-color var(--motion-state)',
           }}
         >
-          <ChevronDown
-            size={13}
-            aria-hidden="true"
-            style={{
-              transform: menuOpen ? 'rotate(180deg)' : 'rotate(0deg)',
-              transition: 'transform var(--motion-state)',
-            }}
-          />
+          <History size={13} aria-hidden="true" />
         </button>
       )}
 
@@ -407,11 +431,15 @@ export function ActiveChatCard({
 
   if (activeChat === null) {
     return (
-      <div ref={cardRef} style={{ minWidth: 0 }}>
+      <div ref={cardRef} style={{ minWidth: 0, flexShrink: 0 }}>
         <SectionCard
           id="section-active-chat"
           title="ACTIVE CHAT"
+          headerMiddleSlot={undefined}
           rightSlot={headerActions}
+          collapsible
+          collapsed={isCollapsed}
+          onToggleCollapse={handleToggleCollapse}
         >
           {dropdownPanel}
           <p
@@ -505,12 +533,72 @@ export function ActiveChatCard({
       )
     : 0;
 
+  const formattedPercentage = showContextPercentage
+    ? formatPercent(hasTokenMetrics ? fraction : clampedPct / 100, 1)
+    : null;
+
+  const collapsedSummary =
+    isCollapsed &&
+    (showContextPercentage || hasCustomFallbackUsage || modelText.length > 0) ? (
+      <div
+        data-testid="active-chat-collapsed-summary"
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '1px',
+          minWidth: 0,
+        }}
+      >
+        {showContextPercentage && (
+          <span
+            className="type-mono-sm tabular-nums"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'baseline',
+              gap: 'var(--space-xs)',
+              color: 'var(--color-on-surface-variant)',
+              whiteSpace: 'nowrap',
+              minWidth: 0,
+            }}
+          >
+            <span>{tokenUsage}</span>
+            {formattedPercentage !== null && (
+              <strong style={{ color: 'var(--color-tertiary)' }}>
+                {formattedPercentage}
+              </strong>
+            )}
+          </span>
+        )}
+        {modelText.length > 0 && (
+          <span
+            data-testid="active-chat-collapsed-model"
+            className="type-label-md"
+            title={modelText}
+            style={{
+              color: 'var(--color-on-surface-variant)',
+              fontWeight: 400,
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {modelText}
+          </span>
+        )}
+      </div>
+    ) : undefined;
+
   return (
-    <div ref={cardRef} style={{ minWidth: 0 }}>
+    <div ref={cardRef} style={{ minWidth: 0, flexShrink: 0 }}>
       <SectionCard
         id="section-active-chat"
         title="ACTIVE CHAT"
+        headerMiddleSlot={collapsedSummary}
         rightSlot={headerActions}
+        collapsible
+        collapsed={isCollapsed}
+        onToggleCollapse={handleToggleCollapse}
       >
         {dropdownPanel}
         <div
@@ -610,12 +698,9 @@ export function ActiveChatCard({
               }}
             >
               <span>{tokenUsage}</span>
-              {showContextPercentage && (
+              {formattedPercentage !== null && (
                 <strong style={{ color: 'var(--color-tertiary)' }}>
-                  {formatPercent(
-                    hasTokenMetrics ? fraction : clampedPct / 100,
-                    1,
-                  )}
+                  {formattedPercentage}
                 </strong>
               )}
             </span>

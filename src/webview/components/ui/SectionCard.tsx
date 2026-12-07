@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react';
 
 export interface SectionCardProps {
   title: string;
+  headerMiddleSlot?: ReactNode;
   rightSlot?: ReactNode;
   collapsible?: boolean;
   defaultCollapsed?: boolean;
@@ -15,11 +16,12 @@ export interface SectionCardProps {
 
 /**
  * Tonal section card container with an uppercase tracked header,
- * optional right-side metadata/action slot, and optional controlled or
- * uncontrolled collapse behavior.
+ * optional middle metadata slot, optional right-side metadata/action slot,
+ * and optional controlled or uncontrolled collapse behavior.
  */
 export function SectionCard({
   title,
+  headerMiddleSlot,
   rightSlot,
   collapsible = false,
   defaultCollapsed = false,
@@ -48,6 +50,35 @@ export function SectionCard({
     onToggleCollapse?.(nextCollapsed);
   };
 
+  const hasHeaderMiddleSlot = headerMiddleSlot !== undefined;
+
+  const titleHeading = (
+    <h2
+      className="type-title-sm"
+      style={
+        hasHeaderMiddleSlot
+          ? {
+              margin: 0,
+              color: 'var(--color-on-surface-variant)',
+              textTransform: 'uppercase',
+              flexShrink: 0,
+              whiteSpace: 'nowrap',
+            }
+          : {
+              margin: 0,
+              color: 'var(--color-on-surface-variant)',
+              textTransform: 'uppercase',
+              minWidth: 0,
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap',
+            }
+      }
+    >
+      {title}
+    </h2>
+  );
+
   return (
     <section
       id={id}
@@ -59,6 +90,7 @@ export function SectionCard({
         padding: 'var(--space-md)',
         width: '100%',
         minWidth: 0,
+        flexShrink: 0,
       }}
     >
       <div
@@ -70,20 +102,22 @@ export function SectionCard({
           minWidth: 0,
         }}
       >
-        <h2
-          className="type-title-sm"
-          style={{
-            margin: 0,
-            color: 'var(--color-on-surface-variant)',
-            textTransform: 'uppercase',
-            minWidth: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {title}
-        </h2>
+        {hasHeaderMiddleSlot ? (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-sm)',
+              minWidth: 0,
+              flex: 1,
+            }}
+          >
+            {titleHeading}
+            <div style={{ minWidth: 0, flex: 1 }}>{headerMiddleSlot}</div>
+          </div>
+        ) : (
+          titleHeading
+        )}
 
         {(rightSlot !== undefined || collapsible) && (
           <div

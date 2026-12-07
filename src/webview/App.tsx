@@ -82,6 +82,12 @@ export function App() {
   const [alertsCollapsed, setAlertsCollapsed] = useState<boolean>(
     () => readPersistedLayoutState().alertsCollapsed,
   );
+  const [limitsCollapsed, setLimitsCollapsed] = useState<boolean>(
+    () => readPersistedLayoutState().limitsCollapsed,
+  );
+  const [activeChatCollapsed, setActiveChatCollapsed] = useState<boolean>(
+    () => readPersistedLayoutState().activeChatCollapsed,
+  );
   const refreshTimerRef = useRef<number | null>(null);
   const chatRefreshTimerRef = useRef<number | null>(null);
   const soundVolumeRef = useRef<number>(
@@ -277,6 +283,16 @@ export function App() {
     patchPersistedWebviewState({ alertsCollapsed: collapsed });
   };
 
+  const handleToggleLimitsCollapse = (collapsed: boolean): void => {
+    setLimitsCollapsed(collapsed);
+    patchPersistedWebviewState({ limitsCollapsed: collapsed });
+  };
+
+  const handleToggleActiveChatCollapse = (collapsed: boolean): void => {
+    setActiveChatCollapsed(collapsed);
+    patchPersistedWebviewState({ activeChatCollapsed: collapsed });
+  };
+
   const handleSelectPreviewFile = (): void => {
     postToHost({ type: 'mdPreview:selectFile' });
   };
@@ -412,6 +428,8 @@ export function App() {
               selectedProvider={state.selectedProvider}
               limits={state.limits}
               warningThresholdPct={state.settings.quotaWarningThresholdPct}
+              collapsed={limitsCollapsed}
+              onToggleCollapse={handleToggleLimitsCollapse}
               onSelectProvider={handleSelectProvider}
             />
 
@@ -420,6 +438,8 @@ export function App() {
               recentChats={state.recentChats}
               pinnedCascadeId={state.pinnedCascadeId}
               isRefreshing={isRefreshingChat}
+              collapsed={activeChatCollapsed}
+              onToggleCollapse={handleToggleActiveChatCollapse}
               onOpenChat={handleOpenChat}
               onRefreshChat={handleRefreshChat}
               onSelectChat={handleSelectChat}
