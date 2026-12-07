@@ -50,7 +50,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/extension/**/*.ts', 'tests/**/*.ts', '*.mjs', '*.ts'],
+    files: ['src/extension/**/*.ts', 'tests/**/*.ts', 'scripts/**/*.mjs', '*.mjs', '*.ts'],
     languageOptions: {
       globals: globals.node,
     },

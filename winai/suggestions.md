@@ -2043,3 +2043,76 @@ None found.
   - **Recommendation:** Replace `rowGap: '2px'` with `var(--space-xs)` (4px) or `0` (or remove if switching to inline text flow).
 - [ ] **[Low]** `tests/uiPrimitives.test.ts:500-566` — **Unscoped whole-HTML substring assertions and missing empty/whitespace edge cases**: `expect(html).toContain(...)` assertions on `flex-wrap:wrap`, `flex-shrink:0`, and `color:var(--color-on-surface-variant)` match unrelated elements and do not assert the absence of `overflow:hidden` or `white-space:nowrap` specifically on `data-testid="header-workspace-name"`; the omission test also omits `''` and `'\t\n'`.
   - **Recommendation:** Scope style assertions directly to the `<header ...>`, `AIStatus`, and `data-testid="header-workspace-name"` tags and add `''` and `'\t\n'` to the omission loop.
+
+
+---
+
+## Review: `Phase 22: Automated README Screenshot Pipeline & README Refresh` (2026-12-08)
+
+- **Reviewed Files:** `package.json`, `eslint.config.mjs`, `scripts/screenshot-fixtures.mjs`, `scripts/capture-screenshots.mjs`, `README.md`, `tests/screenshotFixtures.test.ts`, `tests/captureScreenshotsScript.test.ts`, `.vscodeignore`
+
+### Security Checker Findings (`security-checker`)
+
+- [ ] **[Low]** Unconditional `--no-sandbox` Chromium Launch Flag (`scripts/capture-screenshots.mjs:L371`)
+  - **Security Risk:** Chromium is launched unconditionally with `--no-sandbox`, disabling multi-process OS sandboxing even on macOS/desktop environments where sandboxing works natively.
+  - **Attack Vector / Scenario:** A compromised webview bundle, dependency, or fixture triggering a Chromium renderer bug gains direct host user execution instead of being confined inside the renderer sandbox.
+  - **Suggested Mitigation:** Omit `--no-sandbox` by default and add it only when explicitly requested via an opt-in environment flag (e.g. for root/unprivileged Linux CI containers lacking user namespaces).
+
+- [ ] **[Low]** Symlink Escape & Lexical Prefix Edge in Loopback Static Server (`scripts/capture-screenshots.mjs:L177-L189`)
+  - **Security Risk:** `startWebviewServer` validates paths lexically via `path.resolve` / `path.relative` before calling `fs.existsSync`/`fs.statSync`/`fs.readFileSync`, which follow symlinks. (`relCheck.startsWith('..')` also falsely rejects valid filenames starting with `..`.)
+  - **Attack Vector / Scenario:** A symlink inside `dist/webview/` pointing outside `WEBVIEW_DIST_DIR` bypasses the lexical check and can be read over loopback while the capture server is running.
+  - **Suggested Mitigation:** Resolve `fs.realpathSync` on both `WEBVIEW_DIST_DIR` and the requested path (or reject symlinks via `lstatSync`) and verify `realPath === realDistDir || realPath.startsWith(realDistDir + path.sep)`.
+
+- [ ] **[Low]** Missing Outbound Request Blocking, Security Headers, Method Allowlist & Raw 500 Error Body (`scripts/capture-screenshots.mjs:L199-L215`, `scripts/capture-screenshots.mjs:L284-L312`)
+  - **Security Risk:** Neither `context.route(...)` nor a `Content-Security-Policy` header blocks accidental external requests from headless Chrome; HTTP `500` responses echo raw `error.message` (which may include host filesystem paths); `X-Content-Type-Options: nosniff` and `GET`/`HEAD` method filtering are absent.
+  - **Attack Vector / Scenario:** An accidental `https://` URL in a fixture or webview asset makes an unintended outbound network request during `npm run screenshots`, or a local request triggering an `fs` exception leaks host paths in the 500 body.
+  - **Suggested Mitigation:** Abort non-loopback requests via `context.route('**/*', ...)`, set `Content-Security-Policy` and `X-Content-Type-Options: nosniff`, restrict methods to `GET`/`HEAD` (`405` otherwise), and return a static `'Internal Server Error'` message on 500.
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[Medium]** `ensureWebviewBuild(skipBuild)` Skips Rebuild Whenever `dist/webview/index.html` Already Exists (`scripts/capture-screenshots.mjs:L131-L141`)
+  - **Issue:** `ensureWebviewBuild(skipBuild)` returns immediately if `dist/webview/index.html` exists before checking `skipBuild`, so `npm run screenshots` without `--skip-build` silently captures stale bundles after webview edits.
+  - **Trigger / Repro:** Edit `src/webview/*` after an earlier build and run `npm run screenshots` (without `--skip-build`); `npm run build:webview` is not executed.
+  - **Suggested Fix:** Check `skipBuild` first: when `skipBuild` is `false`, run `npm run build:webview` unconditionally; when `skipBuild` is `true`, verify required bundle files (`index.html`, `assets/index.js`, `assets/index.css`) exist or throw.
+
+- [ ] **[Medium]** `captureScenario()` Ignores HTTP 4xx/5xx Responses, Failed Asset Requests, and Unmounted `#root` State (`scripts/capture-screenshots.mjs:L293-L335`)
+  - **Issue:** `page.goto()` does not throw on HTTP 404/500 responses and `pageerror` does not fire on missing JS/CSS/font assets, allowing a partial build or server error to silently overwrite `media/screenshots/*.png` with a blank or error page and exit `0`.
+  - **Trigger / Repro:** Delete `dist/webview/assets/index.js` or trigger a `500` in `injectFloatingWindowMode(html)` and run `npm run screenshots -- --skip-build`.
+  - **Suggested Fix:** Assert `response?.ok()` on `page.goto()`, track `page.on('requestfailed', ...)` and HTTP `status >= 400` responses per scenario, and verify `#root` has rendered child nodes before `page.screenshot()`.
+
+- [ ] **[Low]** `document.fonts.ready` Only Awaited Before `state:update` Dispatch (`scripts/capture-screenshots.mjs:L314-L327`)
+  - **Issue:** `document.fonts.ready` is awaited before posting `scenario.messages`, when lazy `@font-face` weights used only in connected cards (e.g., `Red Hat Mono` 500) have not been triggered yet.
+  - **Trigger / Repro:** Under slow disk/CPU, newly triggered `.woff2` font faces after `state:update` can race the fixed `150ms` settle timeout.
+  - **Suggested Fix:** Also await `globalThis.document.fonts.ready` *after* posting `scenario.messages` and running `postActions`.
+
+- [ ] **[Low]** `main()` `finally` Block Does Not Isolate `browser.close()` From `closeServer(server)` (`scripts/capture-screenshots.mjs:L377-L382`)
+  - **Issue:** If `await browser.close()` throws (e.g., crashed Chromium process), `await closeServer(server)` is skipped, leaving the loopback HTTP server open.
+  - **Trigger / Repro:** Kill Chromium mid-capture so `browser.close()` rejects.
+  - **Suggested Fix:** Nest `try { if (browser) await browser.close(); } finally { await closeServer(server); }`.
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[Medium]** Host Timezone & Locale Leak Into Rendered Activity Timestamps (`scripts/capture-screenshots.mjs:L284-L289`, `scripts/screenshot-fixtures.mjs:L1-L6`)
+  - **Edge Case:** `browser.newContext(...)` omits `timezoneId` and `locale`, so `formatActivityTimestamp()` renders fixture UTC timestamps in the host OS local timezone (e.g. `13:42:07` in UTC+3 vs `10:42:07` in UTC).
+  - **Impact:** Running `npm run screenshots` on machines or CI runners in different timezones produces non-deterministic pixel diffs.
+  - **Suggested Handling:** Pin `timezoneId: 'UTC'` and `locale: 'en-US'` in `browser.newContext(...)`.
+
+- [ ] **[Medium]** `captureScenario()` Dispatches Messages Without Waiting for `webview:ready` (`scripts/capture-screenshots.mjs:L298-L323`)
+  - **Edge Case:** `App.tsx` registers `onHostMessage` inside `useEffect` and immediately posts `{ type: 'webview:ready' }`, but the `addInitScript` shim ignores `postMessage` and the runner posts `scenario.messages` immediately after `networkidle` + `document.fonts.ready`.
+  - **Impact:** Under slow mount or CPU contention, `scenario.messages` can fire before `useEffect` attaches the `message` listener, capturing `DisconnectedState` instead of the fixture.
+  - **Suggested Handling:** Resolve a page-level readiness promise inside the `addInitScript` `postMessage` shim when `msg?.type === 'webview:ready'` and await it before posting `scenario.messages`.
+
+- [ ] **[Medium]** Minor Viewport Clipping & Double-Ellipsis Truncation in `dashboard-subagents.png` and `md-previewer.png` (`scripts/screenshot-fixtures.mjs:L366,L373,L463-L465,L724,L732`)
+  - **Edge Case:** In `dashboard-subagents.png` (`340x920`), `ACTIVITY & THINKS` clips near the bottom (pushing collapsed `MD PREVIEWER` below the fold) and the 2nd subagent (`Runner Author` / `Claude 4.5 Sonnet`) double-truncates to `Runner Aut...` / `Claude 4.5 Sonn...`. In `md-previewer.png` (`340x1000`, `mdPreviewHeight: 360`), the `Command Reference` table slices mid-row at the bottom of `.md-preview-viewport`.
+  - **Impact:** Two README showcase PNGs exhibit minor mid-element clipping/truncation.
+  - **Suggested Handling:** Bump `dashboard-subagents` viewport height (`~1040`–`1080`) and shorten the 2nd subagent role/model label, and raise `md-previewer` `mdPreviewHeight` (`~440`) so the full table renders cleanly.
+
+- [ ] **[Low]** `isExistingFile()` Skips POSIX `X_OK` Check & `CHROME_CANDIDATES` Omits Windows Paths (`scripts/capture-screenshots.mjs:L101-L118`)
+  - **Edge Case:** Non-executable `CHROME_PATH` files pass `isExistingFile()` and fail later at `chromium.launch()`, and Windows users without `CHROME_PATH` get no auto-discovery candidates.
+  - **Impact:** Later/less clear failure on non-executable `CHROME_PATH` and extra manual setup on Windows.
+  - **Suggested Handling:** Check `fs.constants.X_OK` on POSIX (updating `tests/captureScreenshotsScript.test.ts` to use `process.execPath`) and add standard Windows Chrome paths to `CHROME_CANDIDATES`.
+
+- [ ] **[Low]** Shallow `isHostToWebviewMessage` Check Leaves Nested Fixture Shapes Unchecked (`tests/screenshotFixtures.test.ts:L108-L117`)
+  - **Edge Case:** `isHostToWebviewMessage` only checks top-level `isRecord`/`Array.isArray` for `limits`, `activities`, `subagents`, `settings`, and does not inspect `activeChat`, `persistedState`, or `postActions`.
+  - **Impact:** Typos inside nested fixture fields could slip past `tests/screenshotFixtures.test.ts`.
+  - **Suggested Handling:** Add structural assertions for `limits`, `activeChat`, `activities`, `subagents`, `settings`, and `postActions` in `tests/screenshotFixtures.test.ts`.

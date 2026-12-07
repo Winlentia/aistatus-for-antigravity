@@ -1,6 +1,6 @@
 # AIStatus for Antigravity
 
-Compact dark-mode sidebar companion for Antigravity quota limits, active chat context, live activity & thinks, sound/desktop alerts, customizable Status Bar, and an active-project Markdown previewer.
+Compact dark-mode sidebar and floating window companion for Antigravity quota limits, active chat context, live activity & thinks, sound/desktop alerts, customizable Status Bar, and an active-project Markdown previewer.
 
 **Open VSX Registry:** [https://open-vsx.org/extension/winlentia/aistatus-for-antigravity](https://open-vsx.org/extension/winlentia/aistatus-for-antigravity)
 
@@ -10,27 +10,50 @@ Compact dark-mode sidebar companion for Antigravity quota limits, active chat co
 
 ### Main Sidebar Dashboard
 
-Monitor **Daily & Weekly** `Gemini` / `Claude` quota limits with reset countdowns, track **Active Chat** model and context usage, follow real-time **Activity & Thinks** steps, and keep a pinned **MD Previewer** file open right in the sidebar.
+Monitor **Daily & Weekly** `Gemini` / `Claude` quota limits with reset countdowns, identify the active workspace right in the **`AIStatus - <project-name>`** header bar, track **Active Chat** model and context usage, follow real-time **Activity & Thinks** steps, and keep a pinned **MD Previewer** file open right in the sidebar.
 
 <table>
   <tr>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-overview.jpg" alt="AIStatus main sidebar dashboard overview" width="320" /><br />
-      <sub><strong>Dashboard Overview</strong> — Quota limits, active chat context meter, file-read activity stream, and pinned Markdown previewer.</sub>
+      <img src="media/screenshots/dashboard-overview.png" alt="AIStatus main sidebar dashboard overview" width="320" /><br />
+      <sub><strong>Dashboard Overview</strong> — Active project name in the header, quota limits, active chat context meter, live activity feed, collapsed MD previewer, and sticky alerts footer.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-live-activity.jpg" alt="AIStatus live activity and thinks updates" width="320" /><br />
+      <img src="media/screenshots/dashboard-live-activity.png" alt="AIStatus live activity and thinks updates" width="320" /><br />
       <sub><strong>Live Activity &amp; Context Updates</strong> — Real-time thinking steps, command execution logs, and updating context window usage.</sub>
     </td>
   </tr>
   <tr>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-subagents.jpg" alt="AIStatus active subagents dropdown" width="320" /><br />
+      <img src="media/screenshots/dashboard-subagents.png" alt="AIStatus active subagents dropdown" width="320" /><br />
       <sub><strong>Active Subagents Tracking</strong> — Auto-expanded <code>SUBAGENTS</code> dropdown showing 3 concurrent subagents with model pills and live thinking status alongside the root chat feed.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="media/screenshots/dashboard-needs-input.jpg" alt="AIStatus waiting for input or approval state" width="320" /><br />
+      <img src="media/screenshots/dashboard-needs-input.png" alt="AIStatus waiting for input or approval state" width="320" /><br />
       <sub><strong>Needs Input / Approval State</strong> — Highlighted <code>Needs Input</code> pill and <em>Waiting for your input or approval</em> banner triggered when Antigravity asks a question or awaits confirmation.</sub>
+    </td>
+  </tr>
+</table>
+
+### Compact Mode, Floating Window & MD Previewer
+
+Reclaim vertical space with collapsible **`LIMITS`** and **`ACTIVE CHAT`** header summaries, pop the full dashboard into a **Floating Always-on-Top Window**, or expand the **MD Previewer** for live GFM Markdown rendering inside the sidebar.
+
+<table>
+  <tr>
+    <td align="center" valign="top">
+      <img src="media/screenshots/dashboard-collapsed-cards.png" alt="Collapsible Limits and Active Chat summary headers" width="320" /><br />
+      <sub><strong>Collapsible Limits &amp; Active Chat</strong> — Compact <code>D 68% - W 77%</code> inline summary and <code>194.8k/512k 38.1%</code> with stacked active model, keeping more room for <code>ACTIVITY &amp; THINKS</code>.</sub>
+    </td>
+    <td align="center" valign="top">
+      <img src="media/screenshots/floating-window.png" alt="Floating Always-on-Top Window" width="320" /><br />
+      <sub><strong>Floating Always-on-Top Window</strong> — Popped-out auxiliary window with Pin/Unpin toggle in the header, synchronized with the sidebar.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" colspan="2">
+      <img src="media/screenshots/md-previewer.png" alt="Expanded MD Previewer with GFM checklists and tables" width="320" /><br />
+      <sub><strong>Expanded MD Previewer</strong> — Live GFM Markdown preview with checklists, tables, and scroll persistence inside the sidebar.</sub>
     </td>
   </tr>
 </table>
@@ -46,7 +69,7 @@ Quickly toggle desktop/sound notifications, adjust master volume (with optional 
       <sub><strong>Alerts &amp; Sound Panel</strong> — Sticky bottom drawer with notification toggles, 300% volume boost, and split Finished / Needs Input sound presets.</sub>
     </td>
     <td align="center" valign="top">
-      <img src="media/screenshots/settings-view.jpg" alt="In-panel Settings view" width="320" /><br />
+      <img src="media/screenshots/settings-view.png" alt="In-panel Settings view" width="320" /><br />
       <sub><strong>In-Panel Settings</strong> — Polling interval, warning/critical thresholds, current-project scope, customizable Status Bar toggles with Save button, alert triggers, and macOS native notification options.</sub>
     </td>
   </tr>
@@ -65,9 +88,15 @@ Keep live Antigravity telemetry visible at a glance in a single unified right-ha
 
 ## Features
 
-- **Quota Limits**
+- **Header Active Project Name**
+  - Displays `AIStatus - <project-name>` in the header bar alongside the live connection/activity status pill so multi-window setups stay unmistakable.
+- **Floating Always-on-Top Window**
+  - Pop out the full dashboard into a synchronized auxiliary window via the header pop-out arrow or `AIStatus for Antigravity: Open Floating Window`.
+  - Includes a Pin/Unpin Always-on-Top toggle right in the floating window header and stays in live sync with the sidebar.
+- **Quota Limits & Collapsible Summaries**
   - Dedicated `Gemini` and `Claude` model-group tabs with **Daily** and **Weekly** progress meters and reset countdowns.
   - Configurable warning and critical remaining-quota thresholds.
+  - Collapsible **`LIMITS`** and **`ACTIVE CHAT`** cards with compact header summaries — collapsing `LIMITS` to `D XX% - W YY%` and `ACTIVE CHAT` to `used/max %` with the active model label stacked beneath it to reclaim vertical space for activity logs.
 - **Customizable Status Bar**
   - Unified right-hand **Status Bar** item displaying connection status (`ai: Listening`), live activity (`Thinking...` / `Waiting...`), active chat context (`Ctx`), active-tab Daily & Weekly quota (`D % · W %`), and workspace + Git branch (`🔀 project - branch`), with hover tooltip and one-click sidebar focus.
   - Show or hide any segment individually via **Settings → Status Bar** (with Save button) or VS Code Settings (`aiStatus.statusBarShow*`).
@@ -159,6 +188,7 @@ All extension settings live under the `aiStatus.*` namespace (open via **Setting
 
 - `AIStatus for Antigravity: Refresh` (`aiStatus.refresh`)
 - `AIStatus for Antigravity: Open Settings` (`aiStatus.openSettings`)
+- `AIStatus for Antigravity: Open Floating Window` (`aiStatus.openFloatingWindow`)
 - `AIStatus for Antigravity: Test Sound` (`aiStatus.testSound`)
 - `AIStatus for Antigravity: Select File for MD Previewer` (`aiStatus.selectPreviewFile`)
 - `AIStatus for Antigravity: Pin in MD Previewer` (`aiStatus.pinPreviewFile`)

@@ -136,3 +136,10 @@
   - **Related Pages:** `[Main Dashboard – Populated, Main Dashboard – Disconnected / Empty, Floating Window]`
   - **Reference Images:** `[]`
   - **Detail:** [phase-21-floating-always-on-top-window.md](./phases/phase-21-floating-always-on-top-window.md)
+
+
+- [x] **Phase 22: Automated README Screenshot Pipeline & README Refresh**
+  - **Description:** Add a reusable `scripts/capture-screenshots.mjs` pipeline (`npm run screenshots`) using `playwright-core` + local Google Chrome against the built webview bundle (`dist/webview/`) with deterministic `aistatus-for-antigravity` `HostToWebviewMessage` fixtures to generate 9 `@2x` Retina PNG screenshots in `media/screenshots/` (all 6 existing webview shots refreshed plus Collapsed Cards, Floating Window, and expanded MD Previewer), remove superseded `.jpg` files, refresh `README.md`, and add fixture & README asset tests.
+  - **Related Pages:** `[Main Dashboard – Populated, Floating Window, Settings View]`
+  - **Reference Images:** `[]`
+  - **Detail:** [phase-22-automated-readme-screenshots.md](./phases/phase-22-automated-readme-screenshots.md)
