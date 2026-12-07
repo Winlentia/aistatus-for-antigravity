@@ -64,6 +64,14 @@ export const NOTIFICATION_CHANNEL_LABELS: Record<NotificationChannel, string> = 
 export const THEME_MODES = ['auto', 'light', 'dark'] as const;
 export type ThemeMode = (typeof THEME_MODES)[number];
 
+export const WINDOW_MODES = ['sidebar', 'floating'] as const;
+export type WindowMode = (typeof WINDOW_MODES)[number];
+
+export interface WindowContextState {
+  mode: WindowMode;
+  alwaysOnTop: boolean;
+}
+
 export const SERVER_PROTOCOLS = ['https', 'http'] as const;
 export type ServerProtocol = (typeof SERVER_PROTOCOLS)[number];
 

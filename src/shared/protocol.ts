@@ -8,6 +8,7 @@ import {
   PROVIDER_IDS,
   SOUND_PRESETS,
   THEME_MODES,
+  WINDOW_MODES,
   type AlertSettings,
   type ExtensionState,
   type MdPreviewMode,
@@ -18,6 +19,8 @@ import {
   type RecentChatSummary,
   type SoundPreset,
   type ThemeMode,
+  type WindowContextState,
+  type WindowMode,
 } from './types';
 
 export const SOUND_PLAY_REASONS = [
@@ -39,12 +42,15 @@ export type HostToWebviewMessage =
       reason: SoundPlayReason;
     };
   }
-  | { type: 'mdPreview:update'; payload: MdPreviewState };
+  | { type: 'mdPreview:update'; payload: MdPreviewState }
+  | { type: 'window:context'; payload: WindowContextState };
 
 export type WebviewToHostMessage =
   | { type: 'webview:ready' }
   | { type: 'action:refresh' }
   | { type: 'action:openVscodeSettings' }
+  | { type: 'window:popOut' }
+  | { type: 'window:toggleAlwaysOnTop'; payload?: { enabled?: boolean } }
   | { type: 'settings:update'; payload: Partial<AlertSettings> }
   | { type: 'provider:select'; payload: { provider: ProviderId } }
   | { type: 'sound:test'; payload?: { preset?: SoundPreset } }
@@ -90,6 +96,10 @@ export function isNotificationChannel(
 
 export function isThemeMode(value: unknown): value is ThemeMode {
   return isOneOf(THEME_MODES, value);
+}
+
+export function isWindowMode(value: unknown): value is WindowMode {
+  return isOneOf(WINDOW_MODES, value);
 }
 
 export function isMdPreviewMode(value: unknown): value is MdPreviewMode {
@@ -310,6 +320,13 @@ export function isHostToWebviewMessage(
     }
     case 'mdPreview:update':
       return isMdPreviewState(value.payload);
+    case 'window:context': {
+      const payload = value.payload;
+      if (!isRecord(payload)) {
+        return false;
+      }
+      return isWindowMode(payload.mode) && typeof payload.alwaysOnTop === 'boolean';
+    }
     default:
       return false;
   }
@@ -346,11 +363,23 @@ export function isWebviewToHostMessage(
     case 'webview:ready':
     case 'action:refresh':
     case 'action:openVscodeSettings':
+    case 'window:popOut':
     case 'mdPreview:selectFile':
     case 'mdPreview:clearFile':
     case 'mdPreview:openInEditor':
     case 'chat:refresh':
       return true;
+    case 'window:toggleAlwaysOnTop':
+      if (value.payload === undefined) {
+        return true;
+      }
+      if (!isRecord(value.payload)) {
+        return false;
+      }
+      return (
+        value.payload.enabled === undefined ||
+        typeof value.payload.enabled === 'boolean'
+      );
     case 'mdPreview:setCollapsed':
       return (
         isRecord(value.payload) && typeof value.payload.collapsed === 'boolean'

@@ -1952,3 +1952,69 @@ None found.
   - **Edge Case:** Workspace-level `.vscode/settings.json` overrides take precedence over Global updates, causing apparent save reversion on reload.
   - **Impact:** Silent reversion in workspaces with explicit `aiStatus.*` overrides.
   - **Suggested Handling:** Respect workspace/folder overrides via `config.inspect(key)` when persisting.
+
+
+## Review: `Phase 21: Pop-Out Always-on-Top Floating Window` (2026-12-07)
+
+- **Reviewed Files:** `package.json`, `src/shared/types.ts`, `src/shared/protocol.ts`, `src/extension/sidebarProvider.ts`, `src/extension/extension.ts`, `src/webview/components/ui/IconButton.tsx`, `src/webview/components/HeaderBar.tsx`, `src/webview/App.tsx`, `tests/floatingWindow.test.ts`, `tests/floatingHeaderBar.test.ts`, `tests/rebrandManifest.test.ts`
+
+### Security Checker Findings (`security-checker`)
+
+- [ ] **[Low]** Webview CSP Missing `base-uri 'none'` and `form-action 'none'` (`src/extension/sidebarProvider.ts:L651-L664`)
+  - **Security Risk:** The shared CSP used by both the sidebar and floating webview panels omits `base-uri 'none'` and `form-action 'none'`, which do not inherit from `default-src 'none'` under CSP Level 2/3.
+  - **Attack Vector / Scenario:** If a future HTML injection bug occurred in either webview, `<base>` URL hijacking or `<form>` exfiltration would not be blocked by the CSP.
+  - **Suggested Mitigation:** Add `"base-uri 'none'"` and `"form-action 'none'"` to the `csp` array in `getHtmlForWebview()`.
+
+- [ ] **[Low]** Missing `source === 'floating'` Gate on `window:toggleAlwaysOnTop` (`src/extension/sidebarProvider.ts:L560-L563`)
+  - **Security Risk:** `handleWebviewMessage(raw, source)` accepts `window:toggleAlwaysOnTop` regardless of `source`, allowing the sidebar webview to invoke `toggleFloatingAlwaysOnTop()` even though only the floating window exposes that control.
+  - **Attack Vector / Scenario:** Defense-in-depth privilege separation between webview surfaces.
+  - **Suggested Mitigation:** Guard `case 'window:toggleAlwaysOnTop':` with `if (source === 'floating')`.
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[High]** `openFloatingWindow()` Still Invokes `enableWindowAlwaysOnTop` After `moveEditorToNewWindow` Fails (`src/extension/sidebarProvider.ts:L308-L340`, `tests/floatingWindow.test.ts:L501-L531`)
+  - **Issue:** When `workbench.action.moveEditorToNewWindow` throws/rejects, execution falls through to `workbench.action.enableWindowAlwaysOnTop`, which can run against the main VS Code window (or resolve as a no-op) and falsely sets `this.floatingAlwaysOnTop = true`.
+  - **Trigger / Repro:** Call `openFloatingWindow()` when `moveEditorToNewWindow` rejects while `enableWindowAlwaysOnTop` resolves.
+  - **Suggested Fix:** Track `let movedToNewWindow = false;` and only call `enableWindowAlwaysOnTop` if `moveEditorToNewWindow` succeeded; update `tests/floatingWindow.test.ts` to assert `enableWindowAlwaysOnTop` is not called when moving fails.
+
+- [ ] **[High]** `playAlertSound()` Routes Audio to Hidden Sidebar Instead of Visible Floating Window (`src/extension/sidebarProvider.ts:L432-L442`, `src/extension/extension.ts:L127`)
+  - **Issue:** Because `aiStatus.sidebarView` uses `retainContextWhenHidden: true`, `this.view` remains defined when collapsed/hidden. `this.view?.webview ?? this.floatingPanel?.webview` sends `sound:play` to the hidden sidebar instead of the visible floating panel, where a suspended `AudioContext` can silently swallow the chime and display `audioBlocked` out of sight.
+  - **Trigger / Repro:** Switch away from the AIStatus sidebar while keeping the floating window visible and trigger an alert chime or `AIStatus: Test Sound`.
+  - **Suggested Fix:** Prefer a visible webview first: `(this.view?.visible ? this.view.webview : undefined) ?? (this.floatingPanel?.visible ? this.floatingPanel.webview : undefined) ?? this.view?.webview ?? this.floatingPanel?.webview`.
+
+- [ ] **[Medium]** `window:toggleAlwaysOnTop` Omits Desired State and Races with `openFloatingWindow()` / Rapid Clicks (`src/webview/App.tsx:L73-L75, L203-L205`, `src/extension/sidebarProvider.ts:L285, L343-L371`)
+  - **Issue:** `App.tsx` initializes `alwaysOnTop = true` in floating mode and sends `{ type: 'window:toggleAlwaysOnTop' }` without `payload.enabled`, while the host starts with `floatingAlwaysOnTop = false` until `enableWindowAlwaysOnTop` resolves and has no concurrency lock on `toggleFloatingAlwaysOnTop()`. Clicking Pin during startup or double-clicking rapidly can drop or invert the toggle.
+  - **Trigger / Repro:** Click Pin before `openFloatingWindow()` settles or double-click Pin rapidly.
+  - **Suggested Fix:** Send `payload: { enabled: !alwaysOnTop }` from `App.tsx` and serialize floating window always-on-top transitions in `SidebarViewProvider`.
+
+- [ ] **[Low]** `postMessage()` Leaves Secondary `floatingPanel` Promise Rejection Unobserved (`src/extension/sidebarProvider.ts:L373-L377`)
+  - **Issue:** When both `this.view` and `this.floatingPanel` exist, `postMessage()` returns `sidebarResult ?? floatingResult`, discarding `floatingResult` so a rejection during concurrent panel teardown can become an unhandled rejection.
+  - **Trigger / Repro:** Broadcast `state:update` while `floatingPanel.webview.postMessage` rejects mid-dispose.
+  - **Suggested Fix:** Guard/combine both `postMessage` calls with `.catch(() => false)` or `Promise.allSettled`.
+
+- [ ] **[Low]** `dispose()` Leaves Stale Webview URI Resolver on Externally-Owned `mdPreviewService` (`src/extension/sidebarProvider.ts:L462-L478`)
+  - **Issue:** `dispose()` disposes `floatingDisposables` before `panel?.dispose()` and never calls `this.mdPreviewService.setWebviewUriResolver(undefined)`, leaving an injected `mdPreviewService` holding a closure over a disposed webview.
+  - **Trigger / Repro:** Inject an external `mdPreviewService`, resolve a webview, then call `provider.dispose()`.
+  - **Suggested Fix:** Call `this.mdPreviewService.setWebviewUriResolver(undefined)` in `dispose()`.
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[Medium]** Shared `MdPreviewService` URI Resolver Uses Single Webview's `asWebviewUri` for Both Webviews (`src/extension/sidebarProvider.ts:L287-L289, L486-L495`, `src/extension/services/mdPreviewService.ts:L762-L796`)
+  - **Edge Case Scenario:** When both sidebar and floating panel are open, `mdPreviewService` resolves local image URIs using only `this.view.webview.asWebviewUri` and broadcasts the same `resolvedImageMap` to both webviews.
+  - **Impact:** In VS Code hosts/remotes where each webview has a distinct `cspSource`/resource authority, local images in the floating window's `MD PREVIEWER` can be blocked by CSP.
+  - **Suggested Handling:** Resolve `resolvedImageMap` per target webview when sending `state:update` and `mdPreview:update`.
+
+- [ ] **[Medium]** `openInPanelSettings()` Steals Focus to Hidden Sidebar and Drops `ui:openSettings` Before Floating Webview Ready (`src/extension/sidebarProvider.ts:L413-L426, L542-L545`)
+  - **Edge Case Scenario:** When the sidebar is hidden (`!this.view.visible`) and the floating window is visible, `openInPanelSettings()` still focuses the sidebar; when `!this.view` and `this.floatingPanel` is still booting (before `webview:ready`), `ui:openSettings` is posted too early and lost because `pendingOpenSettings` only flushes for `'sidebar'`.
+  - **Impact:** Command Palette `Open Settings` steals focus back to the main window or fails to open settings during floating-window cold boot.
+  - **Suggested Handling:** Prefer a visible floating panel when the sidebar is hidden and support `pendingOpenSettings` flushing for `'floating'` on `webview:ready`.
+
+- [ ] **[Medium]** Multi-Webview `selectedProvider` Stale-State Clobbering on Webview Reload (`src/webview/App.tsx:L34-L41, L126-L137, L164-L170`)
+  - **Edge Case Scenario:** Changing provider in the floating window updates the sidebar via `state:update` without updating the sidebar's persisted `vscode.setState().selectedProvider`. If the sidebar later remounts, it posts its stale persisted `selectedProvider` back to the host, clobbering both windows and the status bar.
+  - **Impact:** Provider tab reverts unexpectedly after a webview reload.
+  - **Suggested Handling:** Sync `patchPersistedWebviewState({ selectedProvider: message.payload.selectedProvider })` on `state:update` (or persist `selectedProvider` in extension `workspaceState`).
+
+- [ ] **[Low]** Always-on-Top State Drift When Toggled Externally via VS Code Command Palette or Window Menu (`src/extension/sidebarProvider.ts:L70, L343-L371`)
+  - **Edge Case Scenario:** Because VS Code offers no API to read an auxiliary window's always-on-top state, toggling it outside AIStatus leaves `this.floatingAlwaysOnTop` temporarily out of sync until clicked once.
+  - **Impact:** Minor UI indicator mismatch until re-synced (explicit enable/disable commands ensure re-convergence on click).
+  - **Suggested Handling:** Document as a VS Code API limitation and keep explicit `enableWindowAlwaysOnTop` / `disableWindowAlwaysOnTop` calls.

@@ -83,6 +83,11 @@
         "command": "aiStatus.pinPreviewFile",
         "title": "Pin in MD Previewer",
         "category": "AIStatus for Antigravity"
+      },
+      {
+        "command": "aiStatus.openFloatingWindow",
+        "title": "Open Floating Window",
+        "category": "AIStatus for Antigravity"
       }
     ],
     "menus": {

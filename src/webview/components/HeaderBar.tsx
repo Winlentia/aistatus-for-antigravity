@@ -1,12 +1,20 @@
-import { RefreshCw, Settings } from 'lucide-react';
-import type { AgentActivityStatus, ConnectionStatus } from '../../shared/types';
+import { ArrowUpRight, Pin, PinOff, RefreshCw, Settings } from 'lucide-react';
+import type {
+  AgentActivityStatus,
+  ConnectionStatus,
+  WindowMode,
+} from '../../shared/types';
 import { IconButton, StatusPill, type StatusPillVariant } from './ui';
 
 export interface HeaderBarProps {
   connectionStatus: ConnectionStatus;
   agentStatus: AgentActivityStatus;
   isRefreshing?: boolean;
+  windowMode?: WindowMode;
+  alwaysOnTop?: boolean;
   onRefresh: () => void;
+  onPopOut?: () => void;
+  onToggleAlwaysOnTop?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -39,7 +47,11 @@ export function HeaderBar({
   connectionStatus,
   agentStatus,
   isRefreshing = false,
+  windowMode = 'sidebar',
+  alwaysOnTop = false,
   onRefresh,
+  onPopOut,
+  onToggleAlwaysOnTop,
   onOpenSettings,
 }: HeaderBarProps) {
   const pillVariant = mapHeaderStatusPillVariant(connectionStatus, agentStatus);
@@ -118,6 +130,21 @@ export function HeaderBar({
           onClick={onRefresh}
           spinning={isRefreshing}
         />
+        {windowMode === 'floating' && onToggleAlwaysOnTop ? (
+          <IconButton
+            icon={alwaysOnTop ? <Pin size={14} /> : <PinOff size={14} />}
+            label={alwaysOnTop ? 'Disable always on top' : 'Enable always on top'}
+            active={alwaysOnTop}
+            ariaPressed={alwaysOnTop}
+            onClick={onToggleAlwaysOnTop}
+          />
+        ) : windowMode === 'sidebar' && onPopOut ? (
+          <IconButton
+            icon={<ArrowUpRight size={14} />}
+            label="Pop out to floating window"
+            onClick={onPopOut}
+          />
+        ) : null}
         <IconButton
           icon={<Settings size={14} />}
           label="Open settings"

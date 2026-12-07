@@ -131,7 +131,7 @@
   - **Reference Images:** `[./ref-image/status-bar-reference.png]`
   - **Detail:** [phase-20-unified-status-bar-and-save.md](./phases/phase-20-unified-status-bar-and-save.md)
 
-- [ ] **Phase 21: Pop-Out Always-on-Top Floating Window**
+- [x] **Phase 21: Pop-Out Always-on-Top Floating Window**
   - **Description:** Add a top-right arrow (`ArrowUpRight`) pop-out button between Refresh and Settings in the sidebar `HeaderBar` and a Command Palette command (`aiStatus.openFloatingWindow`) that opens a singleton `WebviewPanel` rendering the full `AIStatus` dashboard, moves it into a new auxiliary window with Always-on-Top enabled, swaps the pop-out button for a Pin/Unpin toggle inside the floating window, and synchronizes state across both webviews while deduplicating sound playback.
   - **Related Pages:** `[Main Dashboard – Populated, Main Dashboard – Disconnected / Empty, Floating Window]`
   - **Reference Images:** `[]`

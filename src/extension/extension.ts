@@ -27,6 +27,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const sidebarProvider = new SidebarViewProvider(context.extensionUri, {
     settingsService,
     workspaceState: context.workspaceState,
+    onDebugLog,
   });
   const statusBarController = new StatusBarController({
     warningUsageThresholdPct: initialSettings.quotaWarningThresholdPct,
@@ -162,6 +163,13 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
+  const openFloatingWindowCommand = vscode.commands.registerCommand(
+    'aiStatus.openFloatingWindow',
+    () => {
+      void sidebarProvider.openFloatingWindow();
+    },
+  );
+
   const workspaceFoldersSubscription = vscode.workspace.onDidChangeWorkspaceFolders(
     () => {
       sidebarProvider.updateWorkspaceFolders();
@@ -198,6 +206,7 @@ export function activate(context: vscode.ExtensionContext): void {
     testSoundCommand,
     selectPreviewFileCommand,
     pinPreviewFileCommand,
+    openFloatingWindowCommand,
   );
 }
 

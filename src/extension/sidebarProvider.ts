@@ -8,6 +8,7 @@ import {
   type MdPreviewState,
   type ProviderId,
   type SoundPreset,
+  type WindowMode,
   createInitialExtensionState,
 } from '../shared/types';
 import {
@@ -30,6 +31,7 @@ export interface SidebarViewProviderOptions {
   onOpenChatRequested?: (cascadeId?: string) => Promise<void> | void;
   onRefreshChatRequested?: () => Promise<void> | void;
   onSelectChatRequested?: (cascadeId: string | null) => Promise<void> | void;
+  onDebugLog?: (message: string) => void;
 }
 
 function areSettingsEqual(a: ExtensionSettings, b: ExtensionSettings): boolean {
@@ -61,15 +63,20 @@ function areSettingsEqual(a: ExtensionSettings, b: ExtensionSettings): boolean {
 
 export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   public static readonly viewType = 'aiStatus.sidebarView';
+  public static readonly floatingViewType = 'aiStatus.floatingWindow';
 
   private view?: vscode.WebviewView;
+  private floatingPanel?: vscode.WebviewPanel;
+  private floatingAlwaysOnTop = false;
   private state: ExtensionState;
   private pendingOpenSettings = false;
   private readonly disposables: vscode.Disposable[] = [];
+  private readonly floatingDisposables: vscode.Disposable[] = [];
   private readonly settingsService: SettingsService;
   private readonly ownsSettingsService: boolean;
   private readonly mdPreviewService: MdPreviewService;
   private readonly ownsMdPreviewService: boolean;
+  private readonly onDebugLog?: (message: string) => void;
   private onRefreshRequested?: () => Promise<void> | void;
   private onPollingIntervalChanged?: (intervalSec: number) => void;
   private onProviderChanged?: (provider: ProviderId) => void;
@@ -102,6 +109,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     this.onOpenChatRequested = options.onOpenChatRequested;
     this.onRefreshChatRequested = options.onRefreshChatRequested;
     this.onSelectChatRequested = options.onSelectChatRequested;
+    this.onDebugLog = options.onDebugLog;
     this.state = {
       ...createInitialExtensionState(this.settingsService.getSettings()),
       mdPreview: this.mdPreviewService.getState(),
@@ -192,11 +200,19 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   }
 
   public updateWorkspaceFolders(): void {
+    const localResourceRoots = this.getLocalResourceRoots();
     if (this.view) {
       this.view.webview.options = {
         ...this.view.webview.options,
         enableScripts: true,
-        localResourceRoots: this.getLocalResourceRoots(),
+        localResourceRoots,
+      };
+    }
+    if (this.floatingPanel) {
+      this.floatingPanel.webview.options = {
+        ...this.floatingPanel.webview.options,
+        enableScripts: true,
+        localResourceRoots,
       };
     }
     void this.mdPreviewService.handleWorkspaceFoldersChanged();
@@ -230,27 +246,134 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       localResourceRoots: this.getLocalResourceRoots(),
     };
 
-    this.mdPreviewService.setWebviewUriResolver((uri) =>
-      webviewView.webview.asWebviewUri(uri),
-    );
+    this.syncMdPreviewUriResolver();
 
-    webviewView.webview.html = this.getHtmlForWebview(webviewView.webview);
+    webviewView.webview.html = this.getHtmlForWebview(webviewView.webview, 'sidebar');
 
     this.disposables.push(
       webviewView.webview.onDidReceiveMessage((raw: unknown) => {
-        void this.handleWebviewMessage(raw);
+        void this.handleWebviewMessage(raw, 'sidebar');
       }),
       webviewView.onDidDispose(() => {
         if (this.view === webviewView) {
           this.view = undefined;
-          this.mdPreviewService.setWebviewUriResolver(undefined);
+          this.syncMdPreviewUriResolver();
         }
       }),
     );
   }
 
+  public async openFloatingWindow(): Promise<void> {
+    if (this.floatingPanel) {
+      this.floatingPanel.reveal(undefined, false);
+      return;
+    }
+
+    const panel = vscode.window.createWebviewPanel(
+      SidebarViewProvider.floatingViewType,
+      'AIStatus',
+      vscode.ViewColumn.Active,
+      {
+        enableScripts: true,
+        retainContextWhenHidden: true,
+        localResourceRoots: this.getLocalResourceRoots(),
+      },
+    );
+
+    // Assign synchronously before awaiting VS Code commands to enforce singleton semantics.
+    this.floatingPanel = panel;
+    this.floatingAlwaysOnTop = false;
+    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'media', 'icon.png');
+    if (!this.view) {
+      this.syncMdPreviewUriResolver();
+    }
+    panel.webview.html = this.getHtmlForWebview(panel.webview, 'floating');
+
+    this.floatingDisposables.push(
+      panel.webview.onDidReceiveMessage((raw: unknown) => {
+        void this.handleWebviewMessage(raw, 'floating');
+      }),
+      panel.onDidDispose(() => {
+        if (this.floatingPanel === panel) {
+          this.floatingPanel = undefined;
+          this.floatingAlwaysOnTop = false;
+          this.disposeFloatingDisposables();
+          this.syncMdPreviewUriResolver();
+        }
+      }),
+    );
+
+    panel.reveal(undefined, false);
+
+    try {
+      await vscode.commands.executeCommand('workbench.action.moveEditorToNewWindow');
+    } catch (err) {
+      this.onDebugLog?.(
+        `Floating window move failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    if (this.floatingPanel !== panel) {
+      return;
+    }
+
+    try {
+      await vscode.commands.executeCommand('workbench.action.enableWindowAlwaysOnTop');
+      if (this.floatingPanel !== panel) {
+        return;
+      }
+      this.floatingAlwaysOnTop = true;
+    } catch (err) {
+      if (this.floatingPanel !== panel) {
+        return;
+      }
+      this.floatingAlwaysOnTop = false;
+      this.onDebugLog?.(
+        `Always-on-top enable failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    if (this.floatingPanel !== panel) {
+      return;
+    }
+
+    this.postWindowContext('floating');
+  }
+
+  public async toggleFloatingAlwaysOnTop(desired?: boolean): Promise<void> {
+    if (!this.floatingPanel) {
+      return;
+    }
+    const panel = this.floatingPanel;
+    const nextEnabled = desired ?? !this.floatingAlwaysOnTop;
+    panel.reveal(undefined, false);
+
+    try {
+      await vscode.commands.executeCommand(
+        nextEnabled
+          ? 'workbench.action.enableWindowAlwaysOnTop'
+          : 'workbench.action.disableWindowAlwaysOnTop',
+      );
+      if (this.floatingPanel !== panel) {
+        return;
+      }
+      this.floatingAlwaysOnTop = nextEnabled;
+    } catch (err) {
+      if (this.floatingPanel !== panel) {
+        return;
+      }
+      this.onDebugLog?.(
+        `Always-on-top toggle failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+
+    this.postWindowContext('floating');
+  }
+
   public postMessage(message: HostToWebviewMessage): Thenable<boolean> | undefined {
-    return this.view?.webview.postMessage(message);
+    const sidebarResult = this.view?.webview.postMessage(message);
+    const floatingResult = this.floatingPanel?.webview.postMessage(message);
+    return sidebarResult ?? floatingResult;
   }
 
   public pushState(): void {
@@ -290,7 +413,12 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   public openInPanelSettings(): void {
     if (this.view) {
       void vscode.commands.executeCommand(`${SidebarViewProvider.viewType}.focus`);
-      void this.postMessage({ type: 'ui:openSettings' });
+      void this.view.webview.postMessage({ type: 'ui:openSettings' });
+      return;
+    }
+    if (this.floatingPanel) {
+      this.floatingPanel.reveal(undefined, false);
+      void this.floatingPanel.webview.postMessage({ type: 'ui:openSettings' });
       return;
     }
     this.pendingOpenSettings = true;
@@ -302,7 +430,9 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   }
 
   public playAlertSound(preset: SoundPreset, reason: SoundPlayReason): void {
-    void this.postMessage({
+    // Route sound playback to a single active webview so chimes never double-play.
+    const target = this.view?.webview ?? this.floatingPanel?.webview;
+    void target?.postMessage({
       type: 'sound:play',
       payload: {
         preset,
@@ -333,6 +463,11 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     while (this.disposables.length > 0) {
       this.disposables.pop()?.dispose();
     }
+    this.disposeFloatingDisposables();
+    const panel = this.floatingPanel;
+    this.floatingPanel = undefined;
+    this.floatingAlwaysOnTop = false;
+    panel?.dispose();
     if (this.ownsMdPreviewService) {
       this.mdPreviewService.dispose();
     }
@@ -342,6 +477,38 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     this.view = undefined;
   }
 
+  private disposeFloatingDisposables(): void {
+    while (this.floatingDisposables.length > 0) {
+      this.floatingDisposables.pop()?.dispose();
+    }
+  }
+
+  private syncMdPreviewUriResolver(): void {
+    const activeWebview = this.view?.webview ?? this.floatingPanel?.webview;
+    if (activeWebview) {
+      this.mdPreviewService.setWebviewUriResolver((uri) =>
+        activeWebview.asWebviewUri(uri),
+      );
+    } else {
+      this.mdPreviewService.setWebviewUriResolver(undefined);
+    }
+  }
+
+  private postWindowContext(target: WindowMode): void {
+    const webview =
+      target === 'floating' ? this.floatingPanel?.webview : this.view?.webview;
+    if (!webview) {
+      return;
+    }
+    void webview.postMessage({
+      type: 'window:context',
+      payload:
+        target === 'floating'
+          ? { mode: 'floating', alwaysOnTop: this.floatingAlwaysOnTop }
+          : { mode: 'sidebar', alwaysOnTop: false },
+    });
+  }
+
   private getLocalResourceRoots(): vscode.Uri[] {
     return [
       vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview'),
@@ -349,7 +516,10 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     ];
   }
 
-  private async handleWebviewMessage(raw: unknown): Promise<void> {
+  private async handleWebviewMessage(
+    raw: unknown,
+    source: WindowMode = 'sidebar',
+  ): Promise<void> {
     if (!isWebviewToHostMessage(raw)) {
       return;
     }
@@ -360,10 +530,18 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
           ...this.state,
           mdPreview: this.mdPreviewService.getState(),
         };
-        this.pushState();
-        if (this.pendingOpenSettings) {
+        const targetWebview =
+          source === 'floating' ? this.floatingPanel?.webview : this.view?.webview;
+        if (targetWebview) {
+          void targetWebview.postMessage({
+            type: 'state:update',
+            payload: this.state,
+          });
+          this.postWindowContext(source);
+        }
+        if (source === 'sidebar' && this.pendingOpenSettings) {
           this.pendingOpenSettings = false;
-          void this.postMessage({ type: 'ui:openSettings' });
+          void targetWebview?.postMessage({ type: 'ui:openSettings' });
         }
         break;
       }
@@ -373,6 +551,14 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       }
       case 'action:openVscodeSettings': {
         this.openVscodeSettings();
+        break;
+      }
+      case 'window:popOut': {
+        await this.openFloatingWindow();
+        break;
+      }
+      case 'window:toggleAlwaysOnTop': {
+        await this.toggleFloatingAlwaysOnTop(raw.payload?.enabled);
         break;
       }
       case 'provider:select': {
@@ -443,7 +629,10 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     }
   }
 
-  private getHtmlForWebview(webview: vscode.Webview): string {
+  private getHtmlForWebview(
+    webview: vscode.Webview,
+    windowMode: WindowMode = 'sidebar',
+  ): string {
     const nonce = crypto.randomBytes(16).toString('hex');
     const scriptUri = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview', 'assets', 'index.js'),
@@ -476,7 +665,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     <title>AIStatus</title>${styleTag}
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root" data-window-mode="${windowMode}"></div>
     <script type="module" nonce="${nonce}" src="${scriptUri.toString()}"></script>
   </body>
 </html>`;

@@ -7,6 +7,7 @@ export interface IconButtonProps {
   disabled?: boolean;
   spinning?: boolean;
   active?: boolean;
+  ariaPressed?: boolean;
   className?: string;
 }
 
@@ -20,6 +21,7 @@ export function IconButton({
   disabled = false,
   spinning = false,
   active = false,
+  ariaPressed,
   className,
 }: IconButtonProps) {
   const [isHovered, setIsHovered] = useState<boolean>(false);
@@ -46,6 +48,7 @@ export function IconButton({
     <button
       type="button"
       aria-label={label}
+      aria-pressed={ariaPressed}
       title={label}
       disabled={disabled}
       onClick={disabled ? undefined : onClick}

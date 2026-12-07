@@ -67,6 +67,7 @@ describe('Phase 17: AIStatus for Antigravity rebrand contracts', () => {
       'aiStatus.testSound',
       'aiStatus.selectPreviewFile',
       'aiStatus.pinPreviewFile',
+      'aiStatus.openFloatingWindow',
     ]);
     for (const command of pkg.contributes.commands) {
       expect(command.category).toBe('AIStatus for Antigravity');

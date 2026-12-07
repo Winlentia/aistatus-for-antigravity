@@ -4,6 +4,7 @@ import {
   type ExtensionState,
   type ProviderId,
   type SoundPreset,
+  type WindowMode,
   createInitialExtensionState,
 } from '../shared/types';
 import { ActiveChatCard } from './components/ActiveChatCard';
@@ -39,6 +40,13 @@ function readPersistedProvider(): ProviderId | null {
   return candidate === 'gemini' || candidate === 'claude' ? candidate : null;
 }
 
+function readInitialWindowMode(): WindowMode {
+  return typeof document !== 'undefined' &&
+    document.getElementById('root')?.dataset.windowMode === 'floating'
+    ? 'floating'
+    : 'sidebar';
+}
+
 function getEffectiveSoundVolumePct(settings: AlertSettings): number {
   const maxPct = settings.soundVolumeBoost ? 300 : 100;
   const raw = Number.isFinite(settings.soundVolumePct)
@@ -59,6 +67,12 @@ export function App() {
   const [isRefreshingChat, setIsRefreshingChat] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
+  const [windowMode, setWindowMode] = useState<WindowMode>(() =>
+    readInitialWindowMode(),
+  );
+  const [alwaysOnTop, setAlwaysOnTop] = useState<boolean>(
+    () => readInitialWindowMode() === 'floating',
+  );
   const [activityFeedHeight, setActivityFeedHeight] = useState<number>(
     () => readPersistedLayoutState().activityFeedHeight,
   );
@@ -138,6 +152,10 @@ export function App() {
         case 'mdPreview:update':
           setState((prev) => ({ ...prev, mdPreview: message.payload }));
           break;
+        case 'window:context':
+          setWindowMode(message.payload.mode);
+          setAlwaysOnTop(message.payload.alwaysOnTop);
+          break;
       }
     });
 
@@ -176,6 +194,14 @@ export function App() {
 
   const handleToggleSettings = (): void => {
     setShowSettings((prev) => !prev);
+  };
+
+  const handlePopOut = (): void => {
+    postToHost({ type: 'window:popOut' });
+  };
+
+  const handleToggleAlwaysOnTop = (): void => {
+    postToHost({ type: 'window:toggleAlwaysOnTop' });
   };
 
   const handleOpenVscodeSettings = (): void => {
@@ -339,7 +365,11 @@ export function App() {
         connectionStatus={state.connectionStatus}
         agentStatus={state.agentStatus}
         isRefreshing={isRefreshing}
+        windowMode={windowMode}
+        alwaysOnTop={alwaysOnTop}
         onRefresh={handleRefresh}
+        onPopOut={handlePopOut}
+        onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
         onOpenSettings={handleToggleSettings}
       />
 
