@@ -99,3 +99,20 @@
   - **Summary:** Added optional `modelLabel` and `title` to `SubagentActivitySummary`, extracted running model labels (including `generatorMetadata` fallbacks) and distinct light titles in `ActivityListener` while preserving `thinking -> idle/waiting_for_input` completion tracking before filtering completed (`idle`/`disconnected`) subagents out of visible state, updated `ActivityThinksCard` to hide non-active subagents (auto-hiding the container and clearing selection) and render a compact dark-theme model pill plus subtle truncated title line, and updated/added unit tests.
   - **Modified Files:** `src/shared/types.ts`, `src/extension/services/activityListener.ts`, `src/webview/components/ActivityThinksCard.tsx`, `tests/activityListener.test.ts`, `tests/activityThinksCard.test.ts`
   - **Verification:** `npm run typecheck` (passed), `npm run lint` (passed), `npm test` (26/26 test files, 508/508 tests passed), `npm run build` (passed)
+
+
+## [ ] TASK-006: Display Active Project Name Next to AIStatus in Header Bar
+
+- **Created:** 2026-12-07
+- **Related Pages:** `[Main Dashboard – Populated, Main Dashboard – Disconnected / Empty, Settings View]`
+- **Target Files:** `src/shared/types.ts`, `src/shared/protocol.ts`, `src/extension/sidebarProvider.ts`, `src/extension/extension.ts`, `src/webview/App.tsx`, `src/webview/components/HeaderBar.tsx`, `tests/uiPrimitives.test.ts`, `tests/protocol.test.ts`, `tests/sidebarProviderMdPreview.test.ts`
+- **Reference Images:** `None`
+- **Summary:** Display the active workspace folder name next to `AIStatus` in the sidebar `HeaderBar` (`AIStatus - {project-name}`) whenever a workspace folder is open, keeping `AIStatus` bold primary and non-truncating while styling `- {project-name}` in muted secondary ink (`--color-on-surface-variant`, medium weight) with ellipsis truncation and a native full-name hover tooltip for narrow sidebars.
+- **Tasks:**
+  - [ ] Add `workspaceName: string | null` to `ExtensionState` (default `null` in `createInitialExtensionState()`) in `src/shared/types.ts`, and accept optional `string | null` `workspaceName` in `isHostToWebviewMessage` (`state:update`) in `src/shared/protocol.ts`.
+  - [ ] Resolve the primary workspace folder name (`vscode.workspace.workspaceFolders?.[0]?.name || path.basename(folder.uri.fsPath)`, or `null` when no folder is open) in `SidebarViewProvider` (`src/extension/sidebarProvider.ts`), populating `state.workspaceName` on construction, `webview:ready`, and `updateWorkspaceFolders()` (pushing updated state when it changes), and keep it in sync with `WorkspaceInfoResolver` / `onDidChangeWorkspaceFolders` in `src/extension/extension.ts`.
+  - [ ] Normalize `workspaceName: message.payload.workspaceName ?? null` on `state:update` in `src/webview/App.tsx` and pass `workspaceName={state.workspaceName}` to `HeaderBar`.
+  - [ ] Update `HeaderBar` (`src/webview/components/HeaderBar.tsx`) to accept optional `workspaceName?: string | null`; keep `AIStatus` bold primary (`--color-on-surface`, `fontWeight: 700`, `flexShrink: 0`) so it never truncates, and when `workspaceName` is non-empty render `-` (`flexShrink: 0`) and `{workspaceName}` (`minWidth: 0`, `overflow: hidden`, `textOverflow: ellipsis`, `whiteSpace: nowrap`) in muted secondary text (`--color-on-surface-variant`, `fontWeight: 500`) with `title={workspaceName}` hover tooltip; omit `- {project-name}` cleanly when `workspaceName` is `null` or empty.
+  - [ ] Add/update Vitest unit and SSR tests in `tests/uiPrimitives.test.ts`, `tests/protocol.test.ts`, and `tests/sidebarProviderMdPreview.test.ts` covering `HeaderBar` rendering with and without `workspaceName`, non-truncating `AIStatus` + ellipsized project name with `title` tooltip, protocol validation, and `SidebarViewProvider` workspace folder updates.
+- **Verification:** `npm run typecheck && npm run lint && npm test && npm run build`
+- **Outcome:** Pending
