@@ -405,7 +405,6 @@ export function App() {
 
   return (
     <div
-      className={idleDisturbActive ? 'ag-idle-disturb' : undefined}
       data-idle-disturb={idleDisturbActive ? 'true' : 'false'}
       style={{
         display: 'flex',
@@ -414,7 +413,7 @@ export function App() {
         width: '100%',
         minWidth: 0,
         overflow: 'hidden',
-        backgroundColor: idleDisturbActive ? undefined : 'var(--color-surface)',
+        backgroundColor: 'var(--color-surface)',
         color: 'var(--color-on-surface)',
       }}
     >
@@ -497,6 +496,7 @@ export function App() {
               onFeedHeightChange={setActivityFeedHeight}
               onFeedHeightCommit={handleActivityHeightCommit}
               onOpenChat={handleOpenChat}
+              idleDisturbActive={idleDisturbActive}
             />
 
             {mdPreviewCard}
@@ -509,16 +509,8 @@ export function App() {
           data-testid="alerts-sticky-dock"
           style={{
             flexShrink: 0,
-            backgroundColor: idleDisturbActive
-              ? 'rgba(19, 19, 22, 0.82)'
-              : 'var(--color-surface)',
-            backdropFilter: idleDisturbActive ? 'blur(8px)' : undefined,
-            borderTop: idleDisturbActive
-              ? '1px solid rgba(255, 255, 255, 0.16)'
-              : '1px solid var(--color-border-subtle)',
-            boxShadow: idleDisturbActive
-              ? '0 -4px 18px rgba(0, 0, 0, 0.35)'
-              : undefined,
+            backgroundColor: 'var(--color-surface)',
+            borderTop: '1px solid var(--color-border-subtle)',
             padding: 'var(--space-sm) var(--space-md) var(--space-md)',
             maxHeight: '50vh',
             overflowY: 'auto',

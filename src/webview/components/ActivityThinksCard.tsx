@@ -49,6 +49,7 @@ export interface ActivityThinksCardProps {
   feedHeight?: number;
   onFeedHeightChange?: (height: number) => void;
   onFeedHeightCommit?: (height: number) => void;
+  idleDisturbActive?: boolean;
 }
 
 interface ActivityBadgeVisual {
@@ -203,6 +204,7 @@ export function ActivityThinksCard({
   feedHeight,
   onFeedHeightChange,
   onFeedHeightCommit,
+  idleDisturbActive = false,
 }: ActivityThinksCardProps) {
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [hoveredSubagentId, setHoveredSubagentId] = useState<string | null>(
@@ -512,11 +514,20 @@ export function ActivityThinksCard({
     );
   };
 
+  const isIdleDisturbed = idleDisturbActive && badgeVariant === 'idle';
+
   return (
     <SectionCard
       id="section-activity"
       title="ACTIVITY & THINKS"
-      rightSlot={<StatusPill variant={badgeVariant} />}
+      headerMiddleSlot={
+        isIdleDisturbed ? (
+          <StatusPill variant="idle" className="ag-idle-disturb" />
+        ) : undefined
+      }
+      rightSlot={
+        isIdleDisturbed ? undefined : <StatusPill variant={badgeVariant} />
+      }
     >
       {showWorkspaceScopeToggle && (
         <div

@@ -125,7 +125,7 @@ export function StatusPill({
               width: '6px',
               height: '6px',
               borderRadius: 'var(--radius-full)',
-              backgroundColor: config.color,
+              backgroundColor: 'currentColor',
               flexShrink: 0,
             }}
           />

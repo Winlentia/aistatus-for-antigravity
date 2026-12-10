@@ -151,20 +151,25 @@ a:focus-visible {
 }
 
 .ag-idle-disturb {
-  background-color: var(--color-surface);
+  width: 100%;
+  justify-content: center;
+  background-color: transparent !important;
   background-image: linear-gradient(
     125deg,
-    #7c1d6f,
-    #b91c1c,
-    #c2410c,
-    #a16207,
-    #047857,
-    #0369a1,
-    #4338ca,
-    #7c1d6f
+    #e11d48,
+    #f97316,
+    #eab308,
+    #10b981,
+    #06b6d4,
+    #6366f1,
+    #d946ef,
+    #e11d48
   );
   background-size: 400% 400%;
-  animation: ag-rainbow-shift 6s ease infinite;
+  border-color: rgba(255, 255, 255, 0.35) !important;
+  color: #ffffff !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  animation: ag-rainbow-shift 1.2s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -519,7 +519,7 @@ describe('isTrulyIdle and isIdleDisturbActive', () => {
 });
 
 describe('App .ag-idle-disturb integration & CSS contract', () => {
-  it('applies .ag-idle-disturb on the App root only when truly idle with no active subagents', () => {
+  it('applies .ag-idle-disturb only on the Idle pill (not the full App background) when truly idle with no active subagents', () => {
     const renderApp = (): React.ReactElement<Record<string, unknown>> => {
       let tree = expandNode(React.createElement(App));
       for (let i = 0; i < 4; i += 1) {
@@ -531,6 +531,14 @@ describe('App .ag-idle-disturb integration & CSS contract', () => {
       return tree as React.ReactElement<Record<string, unknown>>;
     };
 
+    const findIdleDisturbNodes = (tree: React.ReactNode) =>
+      collectElements(
+        tree,
+        (el) =>
+          typeof el.props.className === 'string' &&
+          el.props.className.includes('ag-idle-disturb'),
+      );
+
     const baseState = createInitialExtensionState({
       idleDisturbMode: true,
     });
@@ -541,8 +549,9 @@ describe('App .ag-idle-disturb integration & CSS contract', () => {
       const initialTree = renderApp();
       expect(initialTree.props.className).toBeUndefined();
       expect(initialTree.props['data-idle-disturb']).toBe('false');
+      expect(findIdleDisturbNodes(initialTree)).toHaveLength(0);
 
-      // Connected + idle + no subagents + idleDisturbMode: true -> active
+      // Connected + idle + no subagents + idleDisturbMode: true -> active on Idle pill only
       hostBridgeMock.emitHostMessage({
         type: 'state:update',
         payload: {
@@ -553,10 +562,13 @@ describe('App .ag-idle-disturb integration & CSS contract', () => {
         },
       });
       const activeTree = renderApp();
-      expect(activeTree.props.className).toBe('ag-idle-disturb');
+      expect(activeTree.props.className).toBeUndefined();
       expect(activeTree.props['data-idle-disturb']).toBe('true');
+      const disturbNodes = findIdleDisturbNodes(activeTree);
+      expect(disturbNodes).toHaveLength(1);
+      expect(disturbNodes[0].type).toBe('span');
 
-      // Connected + idle + active subagent -> inactive
+      // Connected + idle + active subagent -> inactive (shows Waiting Subagent instead)
       hostBridgeMock.emitHostMessage({
         type: 'state:update',
         payload: {
@@ -569,6 +581,7 @@ describe('App .ag-idle-disturb integration & CSS contract', () => {
       const subagentBusyTree = renderApp();
       expect(subagentBusyTree.props.className).toBeUndefined();
       expect(subagentBusyTree.props['data-idle-disturb']).toBe('false');
+      expect(findIdleDisturbNodes(subagentBusyTree)).toHaveLength(0);
 
       // Truly idle again, then Settings opened -> inactive
       hostBridgeMock.emitHostMessage({
@@ -584,12 +597,13 @@ describe('App .ag-idle-disturb integration & CSS contract', () => {
       const settingsOpenTree = renderApp();
       expect(settingsOpenTree.props.className).toBeUndefined();
       expect(settingsOpenTree.props['data-idle-disturb']).toBe('false');
+      expect(findIdleDisturbNodes(settingsOpenTree)).toHaveLength(0);
     } finally {
       appHookRuntime.endSession();
     }
   });
 
-  it('defines animated rainbow gradient and reduced-motion fallback for .ag-idle-disturb in base.css', () => {
+  it('defines fast 1.2s animated rainbow gradient and reduced-motion fallback for .ag-idle-disturb in base.css', () => {
     const css = readFileSync(
       resolve(__dirname, '../src/webview/styles/base.css'),
       'utf8',
@@ -597,7 +611,7 @@ describe('App .ag-idle-disturb integration & CSS contract', () => {
     expect(css).toContain('@keyframes ag-rainbow-shift');
     expect(css).toContain('.ag-idle-disturb');
     expect(css).toContain('linear-gradient(');
-    expect(css).toContain('animation: ag-rainbow-shift');
+    expect(css).toContain('animation: ag-rainbow-shift 1.2s linear infinite');
     expect(css).toContain('@media (prefers-reduced-motion: reduce)');
     expect(css).toContain('animation: none !important;');
   });
