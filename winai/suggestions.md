@@ -2,6 +2,7 @@
 
 > Generated read-only by `/winai-reviewer` (`security-checker` + `bughunter` + `edgecasefinder`). No application code is modified during review.
 > Use `/winai-bug` to promote confirmed defects to `winai/bugs.md`, or mark items `[x]` once addressed.
+> Archived suggestions: see [archives/INDEX.md](./archives/INDEX.md) · Latest: version1
 
 ## Review: `Phase 02: Design System & Core UI Shell` (2026-12-02)
 
@@ -1249,11 +1250,6 @@ None found.
 
 ### Security Checker Findings (`security-checker`)
 
-- [x] **[Medium]** Unvalidated `cascadeId` Accepted and Persisted in `chat:select` (`src/shared/protocol.ts:L343-L351`, `src/extension/sidebarProvider.ts:L412-L417`, `src/extension/services/activityListener.ts:L1848-L1900`)
-  - **Security Risk:** `chat:select` accepts any non-empty string with no length cap or allowlist validation. `ActivityListener.selectChat()` unconditionally stores `this.pinnedCascadeId = nextPin` and resets active tracking state (`agentState`, `seenCompletedSteps`, `subagentTrackers`, caches) before verifying whether `cascadeId` exists or belongs to the current workspace.
-  - **Attack Vector / Scenario:** Sending an arbitrary or cross-workspace `cascadeId` while disconnected or during a transient RPC failure persists the unverified pin into extension state (and becomes active if `activityCurrentWorkspaceOnly` is later toggled off); even while connected, arbitrary IDs immediately wipe tracking state and suppress legitimate completion alerts.
-  - **Suggested Mitigation:** Enforce a bounded string length (e.g., `<= 256` chars, rejecting control characters) in `src/shared/protocol.ts`, and validate `nextPin` against `this.recentChats` (requiring `matchesWorkspace === true` when workspace filtering is active) in `ActivityListener.selectChat()` before mutating state.
-
 - [ ] **[Low]** Missing Host-Side Rate Limiting / Coalescing on `chat:refresh` and `chat:select` (`src/extension/sidebarProvider.ts:L408-L417`, `src/extension/services/activityListener.ts:L1884-L1928`)
   - **Security Risk:** Unlike `refresh()` (which deduplicates concurrent calls via `inFlightRefresh`), both `forceRefresh()` and `selectChat()` unconditionally clear caches, abort the active `AbortController`, null `inFlightRefresh`, and launch a new uncached RPC fan-out on every incoming message.
   - **Attack Vector / Scenario:** Rapid clicks or repeated webview messages continuously abort and restart full uncached RPC fan-outs (`GetAllCascadeTrajectories`, `GetCascadeTrajectory`, and up to 5 subagent detail calls), causing unnecessary local server churn and starving normal polls.
@@ -1265,21 +1261,6 @@ None found.
   - **Suggested Mitigation:** Filter `signal.recentChats` to `chat.matchesWorkspace === true` and clear `pinnedCascadeId` if not workspace-matched whenever `enforceWorkspaceFilter` is `true` in `applySignal`.
 
 ### Bug Hunter Findings (`bughunter`)
-
-- [x] **[High]** Stale `activeChat` Retained Across Chat Switches When Newly Selected Chat Lacks Token Metadata (`src/extension/services/activityListener.ts:L1203-L1205`, `src/extension/services/activityListener.ts:L1848-L1870`, `src/extension/services/activityListener.ts:L2126-L2153`)
-  - **Issue:** When `parseCascadeActivityPayload` resolves a primary chat without token usage metadata (`activeChat === null`), `snapshot.activeChat` is omitted (`undefined`). `applySignal` only updates `this.activeChat` when `signal.activeChat !== undefined`, and neither `selectChat()` nor the root-chat-switch branch in `applySignal()` clears `this.activeChat`.
-  - **Trigger / Repro:** Switch via `selectChat('chat-b')` (or auto-switch) from Chat A (with token metadata) to Chat B (brand-new chat with no context metadata yet or failed detail RPC). `ActiveChatCard` displays the `Pinned` badge and checks Chat B in the dropdown while the card body still shows Chat A's title, model, token bar, and opens Chat A on click.
-  - **Suggested Fix:** Reset `this.activeChat = null` in `selectChat()`, and clear `this.activeChat = null` in `applySignal()` whenever `nextRootCascadeId !== this.activeRootCascadeId` and `signal.activeChat === undefined` (or emit `snapshot.activeChat = null` explicitly when a primary chat has no token metadata).
-
-- [x] **[High]** `forceRefresh()` Transition-State Defects: Spurious Alert on `clearPin: true` and Dropped Alert on `clearPin: false` (`src/extension/services/activityListener.ts:L1906-L1936`, `src/extension/services/activityListener.ts:L2167-L2266`, `src/extension/extension.ts:L75-L80`)
-  - **Issue:** (1) With `clearPin: true` (`chat:refresh`), `forceRefresh()` clears `pinnedCascadeId` and `thinkingStartedAt` but does not reset `agentState` (`'thinking'`), `seenCompletedSteps`, or `hasSeededCompletedSteps`; unpinning from a thinking chat to an idle latest chat sees unseen completed steps (`hasNewCompletedStep = true`), bypasses `minThinkingDurationMs`, and fires a spurious `onTaskCompleted` alert. (2) With `clearPin: false` (top-bar Refresh), unconditionally clearing `thinkingStartedAt` and `subagentTrackers` causes `durationMs = 0 < minThinkingDurationMs` if an actively thinking chat/subagent finishes on that poll, dropping a legitimate completion alert.
-  - **Trigger / Repro:** Pin a `thinking` chat while the latest chat is `idle` with completed steps, then click Refresh on `ActiveChatCard` (`clearPin: true`); or click top-bar Refresh (`clearPin: false`) right as an active chat finishes without an unseen step label.
-  - **Suggested Fix:** Only perform the full chat-switch transition reset (`agentState = 'idle'`, `finalizeActiveThinkingItems('info')`, `seenCompletedSteps.clear()`, `hasSeededCompletedSteps = false`, `activeChat = null`, `thinkingStartedAt = null`, `subagentTrackers.clear()`) when `options?.clearPin === true && prevPin !== null`. When `clearPin` is `false` (or `prevPin === null`), invalidate trajectory caches only.
-
-- [x] **[Medium]** Direct Mutation of `this.pinnedCascadeId` Inside `probeLocalRpc()` Can Suppress `emitUpdate()` on Auto-Unpin (`src/extension/services/activityListener.ts:L2419-L2433`, `src/extension/services/activityListener.ts:L2089`, `src/extension/services/activityListener.ts:L2304`)
-  - **Issue:** `probeLocalRpc()` mutates `this.pinnedCascadeId = null` directly before returning the snapshot to `applySignal()`. When `applySignal()` reads `prevPinnedCascadeId = this.pinnedCascadeId`, it already sees `null`, so `prevPinnedCascadeId !== this.pinnedCascadeId` evaluates to `false`.
-  - **Trigger / Repro:** A pinned chat disappears from `trajectorySummaries` (or workspace filter yields empty feed while already empty) with no other tracked field changing; `emitUpdate()` is skipped and the webview stays stuck showing the `Pinned` badge.
-  - **Suggested Fix:** Compute a local `resolvedPinnedCascadeId` in `probeLocalRpc()` without mutating `this.pinnedCascadeId`, pass it into `fetchKey` and `rootSnapshot.pinnedCascadeId`, and let `applySignal()` be the sole mutator.
 
 - [ ] **[Low]** `scoreCandidate()` Exceeds `Number.MAX_SAFE_INTEGER`, Truncating Millisecond Tie-Breaker Precision (`src/extension/services/activityListener.ts:L675`)
   - **Issue:** `score * 1e15 + ts` reaches `1e17`–`1.7e17` for workspace-matched chats (`score` 100–170), exceeding `Number.MAX_SAFE_INTEGER` (`9.007e15`) where IEEE-754 ULP is 16–32ms.
@@ -1295,19 +1276,6 @@ None found.
   - **Issue:** `asNonEmptyString(candidate.summary ?? candidate.title ?? candidate.name)` short-circuits on `summary: ""` (since `??` only skips `null`/`undefined`), falling back to `cascadeId.slice(0, 8)` even when `candidate.title` or `candidate.name` is non-empty.
   - **Trigger / Repro:** Candidate `{ cascadeId: 'abcd1234-ef56', summary: '', title: 'Debug Auth' }` renders title `'abcd1234'` instead of `'Debug Auth'`.
   - **Suggested Fix:** Chain `asNonEmptyString(candidate.summary) ?? asNonEmptyString(candidate.title) ?? asNonEmptyString(candidate.name) ?? cascadeId.slice(0, 8)`.
-
-### Edge Case Finder Findings (`edgecasefinder`)
-
-- [x] **[High]** Pre-Epoch / Go Zero Timestamps (`"0001-01-01T00:00:00Z"`) Produce Negative `updatedAt` in `recentChats`, Causing Webview to Drop All `state:update` Messages (`src/extension/services/activityListener.ts:L113-L125`, `src/extension/services/activityListener.ts:L983-L989`, `src/shared/protocol.ts:L138-L139`, `src/shared/protocol.ts:L263-L265`)
-  - **Edge Case:** The Go/Protobuf Antigravity language server returns a zero timestamp string (`"0001-01-01T00:00:00Z"`) on any root chat's `lastModifiedTime` / `updatedAt` / `updateTime` / `createdAt`.
-  - **Impact:** `parseTimestampMs()` returns `-62135596800000` (negative), which fails `isRecentChatSummary`'s `value.updatedAt >= 0` check in `isHostToWebviewMessage()`, causing the webview to silently drop every `state:update` payload and freeze the UI.
-  - **Suggested Handling:** Require `parsed > 0` in `parseTimestampMs()` (returning `undefined` otherwise) and defensively clamp `Math.max(0, ...)` when constructing `RecentChatSummary.updatedAt`.
-
-- [x] **[Medium]** Uncaught `URIError` in `normalizeWorkspaceUri()` Breaks Scoring, Recent Chats, and RPC Polling for Paths Containing Literal `%` (`src/extension/services/activityListener.ts:L599-L601`, `src/extension/services/activityListener.ts:L2463`)
-  - **Edge Case:** A workspace folder URI or trajectory candidate URI contains a literal `%` or invalid percent-encoding (e.g., `file:///Users/dev/100%_project`).
-  - **Impact:** `decodeURIComponent(uri)` throws `URIError: URI malformed`, causing `probeLocalRpc()` to catch and return `null`, breaking all active chat and recent chat updates.
-  - **Suggested Handling:** Wrap `decodeURIComponent(uri)` in a `try/catch` that falls back to raw `uri` before `.replace(/\/+$/, '').toLowerCase()`.
-
 
 ---
 
