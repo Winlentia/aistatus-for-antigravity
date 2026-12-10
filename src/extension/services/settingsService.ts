@@ -46,6 +46,7 @@ const SETTING_KEYS: ReadonlyArray<keyof ExtensionSettings> = [
   'nativeNotificationsOnlyWhenUnfocused',
   'notifyOnTaskComplete',
   'disableFinishAlertOnSubagents',
+  'idleDisturbMode',
   'activityCurrentWorkspaceOnly',
   'notifyOnLowQuota',
   'quotaWarningThreshold',
@@ -201,6 +202,10 @@ function normalizeBaseSettings(base?: ExtensionSettings): ExtensionSettings {
       base.disableFinishAlertOnSubagents,
       defaults.disableFinishAlertOnSubagents,
     ),
+    idleDisturbMode: normalizeBoolean(
+      base.idleDisturbMode,
+      defaults.idleDisturbMode,
+    ),
     activityCurrentWorkspaceOnly: normalizeBoolean(
       base.activityCurrentWorkspaceOnly,
       defaults.activityCurrentWorkspaceOnly,
@@ -307,6 +312,10 @@ export function normalizeExtensionSettings(
     disableFinishAlertOnSubagents: normalizeBoolean(
       raw.disableFinishAlertOnSubagents,
       baseline.disableFinishAlertOnSubagents,
+    ),
+    idleDisturbMode: normalizeBoolean(
+      raw.idleDisturbMode,
+      baseline.idleDisturbMode,
     ),
     activityCurrentWorkspaceOnly: normalizeBoolean(
       raw.activityCurrentWorkspaceOnly,
@@ -430,6 +439,11 @@ function readRawFromConfig(
   );
   if (typeof disableFinishAlertOnSubagents === 'boolean') {
     raw.disableFinishAlertOnSubagents = disableFinishAlertOnSubagents;
+  }
+
+  const idleDisturbMode = config.get<unknown>('idleDisturbMode');
+  if (typeof idleDisturbMode === 'boolean') {
+    raw.idleDisturbMode = idleDisturbMode;
   }
 
   const activityCurrentWorkspaceOnly = config.get<unknown>(

@@ -2084,3 +2084,33 @@ None found.
   - **Edge Case:** `isHostToWebviewMessage` only checks top-level `isRecord`/`Array.isArray` for `limits`, `activities`, `subagents`, `settings`, and does not inspect `activeChat`, `persistedState`, or `postActions`.
   - **Impact:** Typos inside nested fixture fields could slip past `tests/screenshotFixtures.test.ts`.
   - **Suggested Handling:** Add structural assertions for `limits`, `activeChat`, `activities`, `subagents`, `settings`, and `postActions` in `tests/screenshotFixtures.test.ts`.
+
+
+---
+
+## Review: `TASK-008: "Waiting Subagent" Activity State & Idle Disturb Mode` (2026-12-10)
+
+- **Reviewed Files:** `package.json`, `README.md`, `src/shared/types.ts`, `src/shared/protocol.ts`, `src/extension/services/settingsService.ts`, `src/extension/sidebarProvider.ts`, `src/webview/components/ui/StatusPill.tsx`, `src/webview/components/ActivityThinksCard.tsx`, `src/webview/components/SettingsView.tsx`, `src/webview/App.tsx`, `src/webview/styles/base.css`, `tests/activityThinksCard.test.ts`, `tests/settingsView.test.ts`, `tests/settingsService.test.ts`, `tests/protocol.test.ts`, `tests/rebrandManifest.test.ts`, `tests/uiPrimitives.test.ts`, `tests/sidebarProviderMdPreview.test.ts`
+
+### Security Checker Findings (`security-checker`)
+
+None found.
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[Medium]** Unhandled Rejection & Stale In-Memory State if `config.update` Fails During `settings:update` (`src/extension/services/settingsService.ts:L580-L603`, `src/extension/sidebarProvider.ts:L279-L281`, `src/extension/sidebarProvider.ts:L318-L320`, `src/extension/sidebarProvider.ts:L602-L614`, `src/webview/App.tsx:L273-L281`)
+  - **Issue:** `SettingsService.updateSettings()` assigns `this.settings = next` before `await config.update(key, next[key], vscode.ConfigurationTarget.Global)`. If `config.update` rejects (e.g., malformed or read-only `settings.json`), `this.settings` is never rolled back, `notifyListeners()` is skipped, and `SidebarViewProvider` calls `void this.handleWebviewMessage(...)` without `.catch()`, leaving `App.tsx`'s optimistic `idleDisturbMode` permanently out of sync with disk.
+  - **Trigger / Repro:** Toggle `Idle Disturb Mode` in `SettingsView` when VS Code global settings persistence rejects.
+  - **Suggested Fix:** Roll back or re-sync `this.settings` in a `catch` block inside `SettingsService.updateSettings()`, and catch errors in `SidebarViewProvider`'s `settings:update` handler so `this.pushState()` reconciles the webview with authoritative host state.
+
+- [ ] **[Medium]** Concurrent `settings:update` Out-of-Order Resolution & Workspace-Override Drift (`src/extension/services/settingsService.ts:L580-L603`, `src/extension/sidebarProvider.ts:L602-L614`)
+  - **Issue:** `SettingsService.updateSettings()` does not serialize concurrent `config.update()` writes, and `SidebarViewProvider` assigns `this.state.settings = nextSettings` from each call's own return value rather than `this.settingsService.getSettings()`. Additionally, `updateSettings()` writes only to `ConfigurationTarget.Global` and returns `next` without re-reading effective workspace configuration.
+  - **Trigger / Repro:** Rapidly toggle `Idle Disturb Mode` twice (or toggle concurrently from sidebar and floating window) so an earlier write resolves after a later one; or set `"aiStatus.idleDisturbMode": false` in `.vscode/settings.json` and toggle it on in `SettingsView`.
+  - **Suggested Fix:** Serialize `updateSettings()` writes in `SettingsService`, re-read `readNormalizedFromConfig()` after `config.update()` (or update the active overriding `ConfigurationTarget`), and read `this.settingsService.getSettings()` after awaiting in `SidebarViewProvider`.
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[Low]** Interim `state:update` Race Clobbers Optimistic `handleUpdateSettings` in Webview (`src/webview/App.tsx:L168-L180`, `src/webview/App.tsx:L254-L282`, `src/extension/sidebarProvider.ts:L602-L614`)
+  - **Edge Case:** `App.tsx` updates `state.settings.idleDisturbMode` optimistically while `SidebarViewProvider` updates `this.state.settings` only after `await this.settingsService.updateSettings(...)` resolves. A background `QuotaPoller` or `ActivityListener` `pushState()` during that `await` emits pre-update settings.
+  - **Impact:** Temporary toggle/animation flicker if the user toggles `Idle Disturb Mode` and closes Settings concurrently with a background poller/activity update.
+  - **Suggested Handling:** Apply updated settings synchronously in `SidebarViewProvider` before awaiting `config.update()` (rolling back on error) or track pending settings updates in `App.tsx` until acknowledged.

@@ -8,7 +8,10 @@ import {
   createInitialExtensionState,
 } from '../shared/types';
 import { ActiveChatCard } from './components/ActiveChatCard';
-import { ActivityThinksCard } from './components/ActivityThinksCard';
+import {
+  ActivityThinksCard,
+  normalizeVisibleSubagents,
+} from './components/ActivityThinksCard';
 import { AlertsSoundCard } from './components/AlertsSoundCard';
 import { DisconnectedState } from './components/DisconnectedState';
 import { HeaderBar } from './components/HeaderBar';
@@ -53,6 +56,39 @@ function getEffectiveSoundVolumePct(settings: AlertSettings): number {
     ? settings.soundVolumePct
     : 100;
   return Math.min(maxPct, Math.max(0, Math.round(raw)));
+}
+
+/**
+ * Returns true when the panel is connected, the root agent is idle, no
+ * subagents are currently active (`thinking` or `waiting_for_input`), and
+ * Settings is closed — i.e., nothing is running and the chat is truly idle.
+ */
+export function isTrulyIdle(
+  state: Pick<ExtensionState, 'connectionStatus' | 'agentStatus' | 'subagents'>,
+  showSettings: boolean,
+): boolean {
+  const activeSubagentCount = normalizeVisibleSubagents(state.subagents).length;
+  return (
+    state.connectionStatus === 'connected' &&
+    state.agentStatus === 'idle' &&
+    activeSubagentCount === 0 &&
+    !showSettings
+  );
+}
+
+/**
+ * Returns true when Idle Disturb Mode is enabled and the panel is truly idle.
+ */
+export function isIdleDisturbActive(
+  state: Pick<
+    ExtensionState,
+    'connectionStatus' | 'agentStatus' | 'subagents' | 'settings'
+  >,
+  showSettings: boolean,
+): boolean {
+  return (
+    state.settings.idleDisturbMode === true && isTrulyIdle(state, showSettings)
+  );
 }
 
 export function App() {
@@ -351,6 +387,8 @@ export function App() {
     postToHost({ type: 'chat:select', payload: { cascadeId } });
   };
 
+  const idleDisturbActive = isIdleDisturbActive(state, showSettings);
+
   const mdPreviewCard = (
     <MdPreviewCard
       preview={state.mdPreview}
@@ -367,6 +405,8 @@ export function App() {
 
   return (
     <div
+      className={idleDisturbActive ? 'ag-idle-disturb' : undefined}
+      data-idle-disturb={idleDisturbActive ? 'true' : 'false'}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -374,7 +414,7 @@ export function App() {
         width: '100%',
         minWidth: 0,
         overflow: 'hidden',
-        backgroundColor: 'var(--color-surface)',
+        backgroundColor: idleDisturbActive ? undefined : 'var(--color-surface)',
         color: 'var(--color-on-surface)',
       }}
     >
@@ -469,8 +509,16 @@ export function App() {
           data-testid="alerts-sticky-dock"
           style={{
             flexShrink: 0,
-            backgroundColor: 'var(--color-surface)',
-            borderTop: '1px solid var(--color-border-subtle)',
+            backgroundColor: idleDisturbActive
+              ? 'rgba(19, 19, 22, 0.82)'
+              : 'var(--color-surface)',
+            backdropFilter: idleDisturbActive ? 'blur(8px)' : undefined,
+            borderTop: idleDisturbActive
+              ? '1px solid rgba(255, 255, 255, 0.16)'
+              : '1px solid var(--color-border-subtle)',
+            boxShadow: idleDisturbActive
+              ? '0 -4px 18px rgba(0, 0, 0, 0.35)'
+              : undefined,
             padding: 'var(--space-sm) var(--space-md) var(--space-md)',
             maxHeight: '50vh',
             overflowY: 'auto',

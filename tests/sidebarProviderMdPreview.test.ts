@@ -548,6 +548,23 @@ describe('SidebarViewProvider MD Previewer integration', () => {
       }),
     );
 
+    // Toggling idleDisturbMode in settings is detected by areSettingsEqual and pushed to webview
+    mockView.postMessage.mockClear();
+    provider.applySettings({
+      ...provider.getSettings(),
+      idleDisturbMode: true,
+    });
+    expect(mockView.postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'state:update',
+        payload: expect.objectContaining({
+          settings: expect.objectContaining({
+            idleDisturbMode: true,
+          }),
+        }),
+      }),
+    );
+
     provider.dispose();
   });
 });

@@ -167,6 +167,7 @@ All extension settings live under the `aiStatus.*` namespace (open via **Setting
 | `aiStatus.quotaCriticalThreshold` | `number` (`1–30`) | `10` | Remaining quota percentage threshold for critical alerts. |
 | `aiStatus.notifyOnTaskComplete` | `boolean` | `true` | Trigger notifications and/or sound alerts when Antigravity finishes a task and awaits input. |
 | `aiStatus.disableFinishAlertOnSubagents` | `boolean` | `false` | Disable task-finished sound alerts and desktop notifications when a subagent completes its task. |
+| `aiStatus.idleDisturbMode` | `boolean` | `false` | Highlight the panel with an animated rainbow gradient when the chat is idle/finished and nothing (neither root chat nor subagents) is running. |
 | `aiStatus.activityCurrentWorkspaceOnly` | `boolean` | `true` | Only show Activity & Thinks, Active Chat, Subagents, and task alerts for the currently open workspace folder. |
 | `aiStatus.notifyOnLowQuota` | `boolean` | `true` | Trigger notifications and/or sound alerts when remaining quota crosses warning or critical thresholds. |
 | `aiStatus.desktopNotifications` | `boolean` | `true` | Enable VS Code desktop notifications for task completion and quota warnings. |

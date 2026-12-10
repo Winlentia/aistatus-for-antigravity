@@ -140,6 +140,11 @@
           "default": false,
           "description": "Disable task-finished sound alerts and desktop notifications when a subagent completes its task."
         },
+        "aiStatus.idleDisturbMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Highlight the panel with an animated rainbow gradient when the chat is idle/finished and nothing (neither root chat nor subagents) is running."
+        },
         "aiStatus.activityCurrentWorkspaceOnly": {
           "type": "boolean",
           "default": true,

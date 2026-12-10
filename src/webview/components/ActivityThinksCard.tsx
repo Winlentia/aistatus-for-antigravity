@@ -125,6 +125,7 @@ export function normalizeVisibleSubagents(
  */
 export function mapActivityBadgeVariant(
   agentStatus: AgentActivityStatus,
+  hasActiveSubagents = false,
 ): StatusPillVariant {
   if (agentStatus === 'thinking' || agentStatus === 'working') {
     return 'thinking';
@@ -134,6 +135,9 @@ export function mapActivityBadgeVariant(
   }
   if (agentStatus === 'disconnected') {
     return 'disconnected';
+  }
+  if (agentStatus === 'idle' && hasActiveSubagents) {
+    return 'waiting_subagent';
   }
   return 'idle';
 }
@@ -268,7 +272,10 @@ export function ActivityThinksCard({
     }
   }, [selectedSubagentId, selectedSubagent]);
 
-  const badgeVariant = mapActivityBadgeVariant(agentStatus);
+  const badgeVariant = mapActivityBadgeVariant(
+    agentStatus,
+    visibleSubagents.length > 0,
+  );
   const effectiveStatus: AgentActivityStatus =
     selectedSubagent !== null ? selectedSubagent.status : agentStatus;
   const isWaitingForInput = effectiveStatus === 'waiting_for_input';

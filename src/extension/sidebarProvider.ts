@@ -56,6 +56,7 @@ function areSettingsEqual(a: ExtensionSettings, b: ExtensionSettings): boolean {
     a.nativeNotificationsOnlyWhenUnfocused === b.nativeNotificationsOnlyWhenUnfocused &&
     a.notifyOnTaskComplete === b.notifyOnTaskComplete &&
     a.disableFinishAlertOnSubagents === b.disableFinishAlertOnSubagents &&
+    a.idleDisturbMode === b.idleDisturbMode &&
     a.activityCurrentWorkspaceOnly === b.activityCurrentWorkspaceOnly &&
     a.notifyOnLowQuota === b.notifyOnLowQuota &&
     a.quotaWarningThreshold === b.quotaWarningThreshold &&

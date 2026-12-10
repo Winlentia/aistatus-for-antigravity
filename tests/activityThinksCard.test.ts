@@ -210,6 +210,13 @@ describe('mapActivityBadgeVariant', () => {
     for (const [status, expected] of cases) {
       expect(mapActivityBadgeVariant(status)).toBe(expected);
     }
+
+    expect(mapActivityBadgeVariant('idle', true)).toBe('waiting_subagent');
+    expect(mapActivityBadgeVariant('idle', false)).toBe('idle');
+    expect(mapActivityBadgeVariant('thinking', true)).toBe('thinking');
+    expect(mapActivityBadgeVariant('working', true)).toBe('thinking');
+    expect(mapActivityBadgeVariant('waiting_for_input', true)).toBe('waiting');
+    expect(mapActivityBadgeVariant('disconnected', true)).toBe('disconnected');
   });
 });
 
@@ -255,6 +262,19 @@ describe('StatusPill waiting and idle variants', () => {
       'background-color:var(--color-surface-container-high)',
     );
     expect(idleHtml).toContain('color:var(--color-on-surface-variant)');
+
+    const waitingSubagentHtml = renderToStaticMarkup(
+      React.createElement(StatusPill, { variant: 'waiting_subagent' }),
+    );
+    expect(waitingSubagentHtml).toContain('>Waiting Subagent</span>');
+    expect(waitingSubagentHtml).toContain('ag-spin');
+    expect(waitingSubagentHtml).toContain(
+      'background-color:var(--color-pill-waiting-bg)',
+    );
+    expect(waitingSubagentHtml).toContain(
+      'border:1px solid var(--color-pill-waiting-border)',
+    );
+    expect(waitingSubagentHtml).toContain('color:var(--color-pill-waiting-fg)');
   });
 });
 
@@ -293,6 +313,75 @@ describe('ActivityThinksCard', () => {
     expect(disconnectedHtml).toContain(
       'background-color:var(--color-pill-error-bg)',
     );
+  });
+
+  it('renders Waiting Subagent pill when root is idle with active subagents and Idle when none are active', () => {
+    const t1 = new Date(2026, 11, 2, 10, 5, 0).getTime();
+
+    const activeSubagentHtml = renderActivityCard({
+      agentStatus: 'idle',
+      activities: [],
+      subagents: [
+        {
+          id: 'sub-run',
+          cascadeId: 'cascade-sub-run',
+          role: 'Verifier',
+          status: 'thinking',
+          currentStep: 'Running tests',
+          updatedAt: t1,
+          activities: [],
+        },
+      ],
+    });
+    expect(activeSubagentHtml).toContain('>Waiting Subagent</span>');
+    expect(activeSubagentHtml).toContain('ag-spin');
+    expect(activeSubagentHtml).toContain(
+      'background-color:var(--color-pill-waiting-bg)',
+    );
+    expect(activeSubagentHtml).not.toContain('>Idle</span>');
+
+    const waitingInputSubagentHtml = renderActivityCard({
+      agentStatus: 'idle',
+      activities: [],
+      subagents: [
+        {
+          id: 'sub-wait',
+          cascadeId: 'cascade-sub-wait',
+          role: 'Planner',
+          status: 'waiting_for_input',
+          currentStep: 'Needs confirmation',
+          updatedAt: t1,
+          activities: [],
+        },
+      ],
+    });
+    expect(waitingInputSubagentHtml).toContain('>Waiting Subagent</span>');
+    expect(waitingInputSubagentHtml).not.toContain('>Idle</span>');
+
+    const completedOnlyHtml = renderActivityCard({
+      agentStatus: 'idle',
+      activities: [],
+      subagents: [
+        {
+          id: 'sub-done',
+          cascadeId: 'cascade-sub-done',
+          role: 'Documenter',
+          status: 'idle',
+          updatedAt: t1,
+          activities: [],
+        },
+        {
+          id: 'sub-lost',
+          cascadeId: 'cascade-sub-lost',
+          role: 'Offline Worker',
+          status: 'disconnected',
+          updatedAt: t1,
+          activities: [],
+        },
+      ],
+    });
+    expect(completedOnlyHtml).toContain('>Idle</span>');
+    expect(completedOnlyHtml).not.toContain('>Waiting Subagent</span>');
   });
 
   it('renders scrollable feed rows with bare colored icons, cyan-tinted active thinking row, subtle dividers, tooltips, and HH:MM:SS timestamps', () => {

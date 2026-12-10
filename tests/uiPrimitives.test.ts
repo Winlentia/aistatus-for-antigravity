@@ -225,6 +225,14 @@ describe('StatusPill SSR contracts', () => {
         hasSpinner: false,
       },
       {
+        variant: 'waiting_subagent',
+        label: 'Waiting Subagent',
+        bg: 'var(--color-pill-waiting-bg)',
+        border: '1px solid var(--color-pill-waiting-border)',
+        fg: 'var(--color-pill-waiting-fg)',
+        hasSpinner: true,
+      },
+      {
         variant: 'connecting',
         label: 'Connecting...',
         bg: 'var(--color-pill-thinking-bg)',

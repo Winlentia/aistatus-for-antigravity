@@ -98,6 +98,7 @@ export function SettingsView({
   const statusBarWorkspaceId = useId();
   const taskCompleteId = useId();
   const disableSubagentFinishId = useId();
+  const idleDisturbModeId = useId();
   const lowQuotaId = useId();
   const channelId = useId();
   const unfocusedOnlyId = useId();
@@ -831,6 +832,51 @@ export function SettingsView({
               ariaLabel="Disable finish alert on subagents"
               onChange={(checked) =>
                 onUpdateSettings({ disableFinishAlertOnSubagents: checked })
+              }
+            />
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-sm)',
+              minWidth: 0,
+            }}
+          >
+            <label
+              htmlFor={idleDisturbModeId}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '2px',
+                minWidth: 0,
+                flex: 1,
+                cursor: 'pointer',
+              }}
+            >
+              <span
+                className="type-body-md"
+                style={{ fontWeight: 600, color: 'var(--color-on-surface)' }}
+              >
+                Idle Disturb Mode
+              </span>
+              <span
+                className="type-body-sm"
+                style={{ color: 'var(--color-on-surface-variant)' }}
+              >
+                Highlight the panel with an animated rainbow gradient when the
+                chat is idle/finished and nothing is running to grab your
+                attention.
+              </span>
+            </label>
+            <ToggleSwitch
+              id={idleDisturbModeId}
+              checked={Boolean(settings.idleDisturbMode)}
+              ariaLabel="Idle Disturb Mode"
+              onChange={(checked) =>
+                onUpdateSettings({ idleDisturbMode: checked })
               }
             />
           </div>

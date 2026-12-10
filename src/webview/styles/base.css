@@ -138,12 +138,46 @@ a:focus-visible {
   animation: ag-surface-enter var(--motion-enter);
 }
 
+@keyframes ag-rainbow-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.ag-idle-disturb {
+  background-color: var(--color-surface);
+  background-image: linear-gradient(
+    125deg,
+    #7c1d6f,
+    #b91c1c,
+    #c2410c,
+    #a16207,
+    #047857,
+    #0369a1,
+    #4338ca,
+    #7c1d6f
+  );
+  background-size: 400% 400%;
+  animation: ag-rainbow-shift 6s ease infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  .ag-idle-disturb {
+    animation: none !important;
+    background-position: 25% 50%;
   }
 }
 

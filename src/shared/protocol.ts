@@ -222,6 +222,12 @@ function isValidPartialAlertSettings(
     return false;
   }
   if (
+    value.idleDisturbMode !== undefined &&
+    typeof value.idleDisturbMode !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
     value.activityCurrentWorkspaceOnly !== undefined &&
     typeof value.activityCurrentWorkspaceOnly !== 'boolean'
   ) {

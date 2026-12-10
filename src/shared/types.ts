@@ -265,6 +265,7 @@ export interface AlertSettings {
   nativeNotificationsOnlyWhenUnfocused: boolean;
   notifyOnTaskComplete: boolean;
   disableFinishAlertOnSubagents: boolean;
+  idleDisturbMode: boolean;
   activityCurrentWorkspaceOnly: boolean;
   notifyOnLowQuota: boolean;
   quotaWarningThreshold: number;
@@ -325,6 +326,7 @@ export function createDefaultAlertSettings(
     nativeNotificationsOnlyWhenUnfocused: true,
     notifyOnTaskComplete: true,
     disableFinishAlertOnSubagents: false,
+    idleDisturbMode: false,
     activityCurrentWorkspaceOnly: true,
     notifyOnLowQuota: true,
     quotaWarningThreshold,

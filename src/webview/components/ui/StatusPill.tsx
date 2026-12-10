@@ -4,6 +4,7 @@ export type StatusPillVariant =
   | 'listening'
   | 'thinking'
   | 'waiting'
+  | 'waiting_subagent'
   | 'idle'
   | 'disconnected'
   | 'connecting'
@@ -45,6 +46,13 @@ const VARIANT_CONFIG: Record<StatusPillVariant, VariantStyle> = {
     borderColor: 'var(--color-pill-waiting-border)',
     color: 'var(--color-pill-waiting-fg)',
     indicatorType: 'dot',
+  },
+  waiting_subagent: {
+    defaultLabel: 'Waiting Subagent',
+    backgroundColor: 'var(--color-pill-waiting-bg)',
+    borderColor: 'var(--color-pill-waiting-border)',
+    color: 'var(--color-pill-waiting-fg)',
+    indicatorType: 'spinner',
   },
   idle: {
     defaultLabel: 'Idle',
