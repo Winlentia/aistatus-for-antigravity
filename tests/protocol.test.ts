@@ -6,13 +6,16 @@ import {
   isSoundPreset,
   isThemeMode,
   isWebviewToHostMessage,
+  isWorkspaceUiLayoutState,
   SOUND_PLAY_REASONS,
 } from '../src/shared/protocol';
 import {
   createDefaultAlertSettings,
+  createDefaultWorkspaceUiLayoutState,
   createEmptyProviderLimits,
   createEmptyQuotaPool,
   createInitialExtensionState,
+  normalizeWorkspaceUiLayoutState,
   NOTIFICATION_CHANNELS,
   PROVIDER_IDS,
   SOUND_PRESETS,
@@ -413,6 +416,125 @@ describe('isWebviewToHostMessage', () => {
 
     for (const message of invalidMessages) {
       expect(isWebviewToHostMessage(message)).toBe(false);
+    }
+  });
+});
+
+describe('WorkspaceUiLayoutState normalization and ui:updateLayout protocol', () => {
+  it('creates default WorkspaceUiLayoutState and clamps/normalizes untrusted values', () => {
+    expect(createDefaultWorkspaceUiLayoutState()).toEqual({
+      activityFeedHeight: 220,
+      mdPreviewHeight: 320,
+      limitsCollapsed: false,
+      activeChatCollapsed: false,
+      alertsCollapsed: true,
+      selectedProvider: 'gemini',
+    });
+
+    expect(
+      normalizeWorkspaceUiLayoutState({
+        activityFeedHeight: 50,
+        mdPreviewHeight: 999.6,
+        limitsCollapsed: true,
+        activeChatCollapsed: 'yes',
+        alertsCollapsed: false,
+        selectedProvider: 'claude',
+      }),
+    ).toEqual({
+      activityFeedHeight: 100,
+      mdPreviewHeight: 720,
+      limitsCollapsed: true,
+      activeChatCollapsed: false,
+      alertsCollapsed: false,
+      selectedProvider: 'claude',
+    });
+
+    const base = createDefaultWorkspaceUiLayoutState({
+      activityFeedHeight: 340,
+      mdPreviewHeight: 410,
+      limitsCollapsed: true,
+      selectedProvider: 'claude',
+    });
+    expect(
+      normalizeWorkspaceUiLayoutState(
+        {
+          activityFeedHeight: Number.NaN,
+          alertsCollapsed: false,
+          selectedProvider: 'invalid',
+        },
+        base,
+      ),
+    ).toEqual({
+      activityFeedHeight: 340,
+      mdPreviewHeight: 410,
+      limitsCollapsed: true,
+      activeChatCollapsed: false,
+      alertsCollapsed: false,
+      selectedProvider: 'claude',
+    });
+  });
+
+  it('validates uiLayout on state:update and ui:updateLayout webview messages', () => {
+    const validLayout = createDefaultWorkspaceUiLayoutState({
+      activityFeedHeight: 300,
+      selectedProvider: 'claude',
+    });
+    expect(isWorkspaceUiLayoutState(validLayout)).toBe(true);
+    expect(isWorkspaceUiLayoutState({ ...validLayout, selectedProvider: 'gpt' })).toBe(false);
+
+    expect(
+      isHostToWebviewMessage({
+        type: 'state:update',
+        payload: {
+          ...createInitialExtensionState(),
+          uiLayout: validLayout,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isHostToWebviewMessage({
+        type: 'state:update',
+        payload: {
+          ...createInitialExtensionState(),
+          uiLayout: { activityFeedHeight: 'bad' },
+        },
+      }),
+    ).toBe(false);
+
+    expect(
+      isWebviewToHostMessage({
+        type: 'ui:updateLayout',
+        payload: {
+          activityFeedHeight: 280,
+          mdPreviewHeight: 450,
+          limitsCollapsed: true,
+          activeChatCollapsed: false,
+          alertsCollapsed: false,
+          selectedProvider: 'claude',
+        },
+      }),
+    ).toBe(true);
+    expect(
+      isWebviewToHostMessage({
+        type: 'ui:updateLayout',
+        payload: {},
+      }),
+    ).toBe(true);
+
+    const invalidLayoutMessages: unknown[] = [
+      { type: 'ui:updateLayout' },
+      { type: 'ui:updateLayout', payload: null },
+      { type: 'ui:updateLayout', payload: [] },
+      { type: 'ui:updateLayout', payload: { activityFeedHeight: '280' } },
+      { type: 'ui:updateLayout', payload: { activityFeedHeight: Number.NaN } },
+      { type: 'ui:updateLayout', payload: { mdPreviewHeight: Number.POSITIVE_INFINITY } },
+      { type: 'ui:updateLayout', payload: { limitsCollapsed: 'true' } },
+      { type: 'ui:updateLayout', payload: { activeChatCollapsed: 1 } },
+      { type: 'ui:updateLayout', payload: { alertsCollapsed: null } },
+      { type: 'ui:updateLayout', payload: { selectedProvider: 'openai' } },
+    ];
+    for (const msg of invalidLayoutMessages) {
+      expect(isWebviewToHostMessage(msg)).toBe(false);
     }
   });
 });

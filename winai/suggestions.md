@@ -2114,3 +2114,43 @@ None found.
   - **Edge Case:** `App.tsx` updates `state.settings.idleDisturbMode` optimistically while `SidebarViewProvider` updates `this.state.settings` only after `await this.settingsService.updateSettings(...)` resolves. A background `QuotaPoller` or `ActivityListener` `pushState()` during that `await` emits pre-update settings.
   - **Impact:** Temporary toggle/animation flicker if the user toggles `Idle Disturb Mode` and closes Settings concurrently with a background poller/activity update.
   - **Suggested Handling:** Apply updated settings synchronously in `SidebarViewProvider` before awaiting `config.update()` (rolling back on error) or track pending settings updates in `App.tsx` until acknowledged.
+
+
+---
+
+## Review: `TASK-009: Workspace-Scoped Persistence for AIStatus Settings & UI Layout (workspaceState)` (2026-12-10)
+
+- **Reviewed Files:** `src/shared/types.ts`, `src/shared/protocol.ts`, `src/extension/services/settingsService.ts`, `src/extension/sidebarProvider.ts`, `src/extension/extension.ts`, `src/webview/utils/layoutPersistence.ts`, `src/webview/App.tsx`, `tests/protocol.test.ts`, `tests/settingsService.test.ts`, `tests/sidebarProviderMdPreview.test.ts`, `tests/layoutPersistence.test.ts`
+
+### Security Checker Findings (`security-checker`)
+
+None found.
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[High]** `SettingsService.readNormalizedFromConfig()` Clobbers In-Memory `workspaceOverrides` on `syncFromConfig()` During In-Flight Writes or Post-Rejection (`src/extension/services/settingsService.ts:L645-L658`, `src/extension/services/settingsService.ts:L695-L720`, `src/extension/services/settingsService.ts:L750-L763`, `src/extension/sidebarProvider.ts:L426-L428`)
+  - **Issue:** In `workspaceState` mode, `readNormalizedFromConfig()` unconditionally re-reads `this.workspaceState.get(WORKSPACE_SETTINGS_STORAGE_KEY)` and overwrites `this.workspaceOverrides` on every `syncFromConfig()` call, while `updateSettings()` does not increment `this.pendingUpdates` during `await this.persistQueue`.
+  - **Trigger / Repro:** Call `SidebarViewProvider.refresh()` or trigger `onDidChangeConfiguration` while `workspaceState.update(...)` is still in flight (or after a transient write rejection was swallowed); `workspaceState.get(...)` returns the pre-write snapshot and reverts `this.workspaceOverrides` and `this.settings` to stale values.
+  - **Suggested Fix:** Hydrate `this.workspaceOverrides` from `this.workspaceState.get(...)` only on initial construction (e.g., guarded by an initialization flag), and on subsequent `syncFromConfig()` calls refresh `configBaseline` from VS Code config and recompute `normalizeExtensionSettings(this.workspaceOverrides, configBaseline)` using the authoritative in-memory `this.workspaceOverrides`.
+
+- [ ] **[Medium]** Overlapping `updateSettings()` Calls Notify Before `persistQueue` Completes & `SidebarViewProvider` Emits Duplicate `pushState()` / `onPollingIntervalChanged` on `settings:update` (`src/extension/services/settingsService.ts:L686-L721`, `src/extension/sidebarProvider.ts:L684-L696`, `src/extension/extension.ts:L184-L189`)
+  - **Issue:** When two `updateSettings()` calls overlap in `workspaceState` mode, the first call resolves and notifies listeners with `this.settings` (which already contains the second call's unpersisted mutation) before the second `persistQueue` write finishes. In `SidebarViewProvider`, `settings:update` captures `prevPollingIntervalSec` before `await` and then emits a second `pushState()` and `onPollingIntervalChanged` after `extension.ts`'s `settingsService.onDidChange` listener has already pushed the update.
+  - **Trigger / Repro:** Issue two overlapping `settings:update` messages or toggle a setting in the webview while `extension.ts` is subscribed to `settingsService.onDidChange`.
+  - **Suggested Fix:** Notify/return each `updateSettings()` call's own `next` snapshot (or wait for the latest `persistQueue` write), and in `SidebarViewProvider.handleWebviewMessage` (`settings:update`) delegate state sync to `this.applySettings(nextSettings)` while comparing against current `this.state.settings.pollingIntervalSec` before firing `onPollingIntervalChanged`.
+
+- [ ] **[Low]** Incoming Background `state:update` Overwrites Active `ResizeHandle` Drag Heights in `App.tsx` (`src/webview/App.tsx:L179-L189`, `src/webview/App.tsx:L408`, `src/webview/App.tsx:L508`)
+  - **Issue:** Every `state:update` carrying `uiLayout` unconditionally sets `activityFeedHeight` and `mdPreviewHeight` to the host's last committed values.
+  - **Trigger / Repro:** While dragging a `ResizeHandle` on `ActivityThinksCard` or `MdPreviewCard`, a periodic `ActivityListener` or `QuotaPoller` `state:update` arrives from the host before drag release and snaps the dragged card back to its pre-drag height until the next `pointermove`.
+  - **Suggested Fix:** Track an active-drag flag (or last received host `uiLayout` heights) in `App.tsx` and skip overwriting `activityFeedHeight` / `mdPreviewHeight` while that handle is being dragged.
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[Medium]** `SidebarViewProvider` With Internal `SettingsService` (`ownsSettingsService = true`) Does Not Subscribe to `settingsService.onDidChange` (`src/extension/sidebarProvider.ts:L114-L144`, `src/extension/sidebarProvider.ts:L502-L518`)
+  - **Edge Case:** When `SidebarViewProvider` is instantiated without an external `options.settingsService`, it creates its own `SettingsService`, which listens to `onDidChangeConfiguration`, but `SidebarViewProvider` never subscribes to `this.settingsService.onDidChange(...)` (only `extension.ts` wires that externally).
+  - **Impact:** In standalone/owned-service usage, global VS Code config changes for non-overridden keys are not pushed to the Sidebar or Floating Window until a manual `refresh()` or `syncConfiguration()`.
+  - **Suggested Handling:** Subscribe to `this.settingsService.onDidChange((settings) => this.applySettings(settings))` in `SidebarViewProvider`'s constructor when `this.ownsSettingsService` is `true` and push the disposable into `this.disposables`.
+
+- [ ] **[Low]** Missing `this.disposed` Guard in `SettingsService.updateSettings()` & Unconditional `pushState()` on No-Op `provider:select` (`src/extension/services/settingsService.ts:L686-L737`, `src/extension/sidebarProvider.ts:L661-L683`)
+  - **Edge Case:** (a) Calling `settingsService.updateSettings(patch)` after `settingsService.dispose()` still mutates state and writes to `workspaceState` / global config. (b) Clicking the already-active provider tab (`provider:select` with unchanged provider) unconditionally calls `this.pushState()`.
+  - **Impact:** Post-disposal writes from late async callers and unnecessary `state:update` broadcasts on redundant tab clicks.
+  - **Suggested Handling:** Return `{ ...this.settings }` early when `this.disposed` is `true` in `SettingsService.updateSettings()`, and only call `this.pushState()` in `provider:select` when `selectedProvider` or `uiLayout` actually changed.

@@ -78,6 +78,27 @@ export type ServerProtocol = (typeof SERVER_PROTOCOLS)[number];
 export const MD_PREVIEW_MODES = ['markdown', 'plaintext'] as const;
 export type MdPreviewMode = (typeof MD_PREVIEW_MODES)[number];
 
+export const ACTIVITY_HEIGHT_DEFAULT = 220;
+export const ACTIVITY_HEIGHT_MIN = 100;
+export const ACTIVITY_HEIGHT_MAX = 600;
+
+export const MD_PREVIEW_HEIGHT_DEFAULT = 320;
+export const MD_PREVIEW_HEIGHT_MIN = 120;
+export const MD_PREVIEW_HEIGHT_MAX = 720;
+
+export const ALERTS_COLLAPSED_DEFAULT = true;
+export const LIMITS_COLLAPSED_DEFAULT = false;
+export const ACTIVE_CHAT_COLLAPSED_DEFAULT = false;
+
+export interface WorkspaceUiLayoutState {
+  activityFeedHeight: number;
+  mdPreviewHeight: number;
+  limitsCollapsed: boolean;
+  activeChatCollapsed: boolean;
+  alertsCollapsed: boolean;
+  selectedProvider: ProviderId;
+}
+
 export const MD_PREVIEW_STATUSES = [
   'empty',
   'ready',
@@ -305,6 +326,7 @@ export interface ExtensionState {
   subagents: SubagentActivitySummary[];
   settings: AlertSettings;
   mdPreview: MdPreviewState;
+  uiLayout?: WorkspaceUiLayoutState;
   lastUpdatedIso: string | null;
 }
 
@@ -383,6 +405,107 @@ export function createInitialMdPreviewState(): MdPreviewState {
   };
 }
 
+function clampRoundedInteger(
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+export function createDefaultWorkspaceUiLayoutState(
+  overrides?: Partial<WorkspaceUiLayoutState>,
+): WorkspaceUiLayoutState {
+  return normalizeWorkspaceUiLayoutState(overrides);
+}
+
+export function normalizeWorkspaceUiLayoutState(
+  raw: unknown,
+  base?: WorkspaceUiLayoutState,
+): WorkspaceUiLayoutState {
+  const baseline: WorkspaceUiLayoutState = base
+    ? {
+        activityFeedHeight: clampRoundedInteger(
+          base.activityFeedHeight,
+          ACTIVITY_HEIGHT_MIN,
+          ACTIVITY_HEIGHT_MAX,
+          ACTIVITY_HEIGHT_DEFAULT,
+        ),
+        mdPreviewHeight: clampRoundedInteger(
+          base.mdPreviewHeight,
+          MD_PREVIEW_HEIGHT_MIN,
+          MD_PREVIEW_HEIGHT_MAX,
+          MD_PREVIEW_HEIGHT_DEFAULT,
+        ),
+        limitsCollapsed:
+          typeof base.limitsCollapsed === 'boolean'
+            ? base.limitsCollapsed
+            : LIMITS_COLLAPSED_DEFAULT,
+        activeChatCollapsed:
+          typeof base.activeChatCollapsed === 'boolean'
+            ? base.activeChatCollapsed
+            : ACTIVE_CHAT_COLLAPSED_DEFAULT,
+        alertsCollapsed:
+          typeof base.alertsCollapsed === 'boolean'
+            ? base.alertsCollapsed
+            : ALERTS_COLLAPSED_DEFAULT,
+        selectedProvider:
+          base.selectedProvider === 'gemini' || base.selectedProvider === 'claude'
+            ? base.selectedProvider
+            : 'gemini',
+      }
+    : {
+        activityFeedHeight: ACTIVITY_HEIGHT_DEFAULT,
+        mdPreviewHeight: MD_PREVIEW_HEIGHT_DEFAULT,
+        limitsCollapsed: LIMITS_COLLAPSED_DEFAULT,
+        activeChatCollapsed: ACTIVE_CHAT_COLLAPSED_DEFAULT,
+        alertsCollapsed: ALERTS_COLLAPSED_DEFAULT,
+        selectedProvider: 'gemini',
+      };
+
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return baseline;
+  }
+
+  const candidate = raw as Record<string, unknown>;
+  const provider = candidate.selectedProvider;
+
+  return {
+    activityFeedHeight: clampRoundedInteger(
+      candidate.activityFeedHeight,
+      ACTIVITY_HEIGHT_MIN,
+      ACTIVITY_HEIGHT_MAX,
+      baseline.activityFeedHeight,
+    ),
+    mdPreviewHeight: clampRoundedInteger(
+      candidate.mdPreviewHeight,
+      MD_PREVIEW_HEIGHT_MIN,
+      MD_PREVIEW_HEIGHT_MAX,
+      baseline.mdPreviewHeight,
+    ),
+    limitsCollapsed:
+      typeof candidate.limitsCollapsed === 'boolean'
+        ? candidate.limitsCollapsed
+        : baseline.limitsCollapsed,
+    activeChatCollapsed:
+      typeof candidate.activeChatCollapsed === 'boolean'
+        ? candidate.activeChatCollapsed
+        : baseline.activeChatCollapsed,
+    alertsCollapsed:
+      typeof candidate.alertsCollapsed === 'boolean'
+        ? candidate.alertsCollapsed
+        : baseline.alertsCollapsed,
+    selectedProvider:
+      provider === 'gemini' || provider === 'claude'
+        ? provider
+        : baseline.selectedProvider,
+  };
+}
+
 export function createInitialExtensionState(
   settingsOverrides?: Partial<AlertSettings>,
 ): ExtensionState {
@@ -403,6 +526,7 @@ export function createInitialExtensionState(
     subagents: [],
     settings: createDefaultAlertSettings(settingsOverrides),
     mdPreview: createInitialMdPreviewState(),
+    uiLayout: createDefaultWorkspaceUiLayoutState(),
     lastUpdatedIso: null,
   };
 }

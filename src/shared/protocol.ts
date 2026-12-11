@@ -21,6 +21,7 @@ import {
   type ThemeMode,
   type WindowContextState,
   type WindowMode,
+  type WorkspaceUiLayoutState,
 } from './types';
 
 export const SOUND_PLAY_REASONS = [
@@ -52,6 +53,7 @@ export type WebviewToHostMessage =
   | { type: 'window:popOut' }
   | { type: 'window:toggleAlwaysOnTop'; payload?: { enabled?: boolean } }
   | { type: 'settings:update'; payload: Partial<AlertSettings> }
+  | { type: 'ui:updateLayout'; payload: Partial<WorkspaceUiLayoutState> }
   | { type: 'provider:select'; payload: { provider: ProviderId } }
   | { type: 'sound:test'; payload?: { preset?: SoundPreset } }
   | { type: 'mdPreview:selectFile' }
@@ -153,6 +155,67 @@ export function isRecentChatSummary(value: unknown): value is RecentChatSummary 
 
 function isSoundPlayReason(value: unknown): value is SoundPlayReason {
   return isOneOf(SOUND_PLAY_REASONS, value);
+}
+
+export function isWorkspaceUiLayoutState(
+  value: unknown,
+): value is WorkspaceUiLayoutState {
+  if (!isRecord(value)) {
+    return false;
+  }
+  return (
+    isFiniteNumber(value.activityFeedHeight) &&
+    isFiniteNumber(value.mdPreviewHeight) &&
+    typeof value.limitsCollapsed === 'boolean' &&
+    typeof value.activeChatCollapsed === 'boolean' &&
+    typeof value.alertsCollapsed === 'boolean' &&
+    isProviderId(value.selectedProvider)
+  );
+}
+
+function isValidPartialWorkspaceUiLayoutState(
+  value: unknown,
+): value is Partial<WorkspaceUiLayoutState> {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (
+    value.activityFeedHeight !== undefined &&
+    !isFiniteNumber(value.activityFeedHeight)
+  ) {
+    return false;
+  }
+  if (
+    value.mdPreviewHeight !== undefined &&
+    !isFiniteNumber(value.mdPreviewHeight)
+  ) {
+    return false;
+  }
+  if (
+    value.limitsCollapsed !== undefined &&
+    typeof value.limitsCollapsed !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
+    value.activeChatCollapsed !== undefined &&
+    typeof value.activeChatCollapsed !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
+    value.alertsCollapsed !== undefined &&
+    typeof value.alertsCollapsed !== 'boolean'
+  ) {
+    return false;
+  }
+  if (
+    value.selectedProvider !== undefined &&
+    !isProviderId(value.selectedProvider)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 function isValidPartialAlertSettings(
@@ -315,7 +378,9 @@ export function isHostToWebviewMessage(
           (typeof payload.pinnedCascadeId === 'string' &&
             payload.pinnedCascadeId.trim().length > 0)) &&
         isRecord(payload.settings) &&
-        isMdPreviewState(payload.mdPreview)
+        isMdPreviewState(payload.mdPreview) &&
+        (payload.uiLayout === undefined ||
+          isWorkspaceUiLayoutState(payload.uiLayout))
       );
     }
     case 'ui:openSettings':
@@ -401,6 +466,8 @@ export function isWebviewToHostMessage(
       );
     case 'settings:update':
       return isValidPartialAlertSettings(value.payload);
+    case 'ui:updateLayout':
+      return isValidPartialWorkspaceUiLayoutState(value.payload);
     case 'provider:select':
       return isRecord(value.payload) && isProviderId(value.payload.provider);
     case 'sound:test':

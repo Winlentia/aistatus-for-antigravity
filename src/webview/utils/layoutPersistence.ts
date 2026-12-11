@@ -1,16 +1,31 @@
+import type { WebviewToHostMessage } from '../../shared/protocol';
+import {
+  ACTIVE_CHAT_COLLAPSED_DEFAULT,
+  ACTIVITY_HEIGHT_DEFAULT,
+  ACTIVITY_HEIGHT_MAX,
+  ACTIVITY_HEIGHT_MIN,
+  ALERTS_COLLAPSED_DEFAULT,
+  LIMITS_COLLAPSED_DEFAULT,
+  MD_PREVIEW_HEIGHT_DEFAULT,
+  MD_PREVIEW_HEIGHT_MAX,
+  MD_PREVIEW_HEIGHT_MIN,
+  type ProviderId,
+  type WorkspaceUiLayoutState,
+  normalizeWorkspaceUiLayoutState,
+} from '../../shared/types';
 import { getVsCodeApi } from '../vscodeApi';
 
-export const ACTIVITY_HEIGHT_DEFAULT = 220;
-export const ACTIVITY_HEIGHT_MIN = 100;
-export const ACTIVITY_HEIGHT_MAX = 600;
-
-export const MD_PREVIEW_HEIGHT_DEFAULT = 320;
-export const MD_PREVIEW_HEIGHT_MIN = 120;
-export const MD_PREVIEW_HEIGHT_MAX = 720;
-
-export const ALERTS_COLLAPSED_DEFAULT = true;
-export const LIMITS_COLLAPSED_DEFAULT = false;
-export const ACTIVE_CHAT_COLLAPSED_DEFAULT = false;
+export {
+  ACTIVE_CHAT_COLLAPSED_DEFAULT,
+  ACTIVITY_HEIGHT_DEFAULT,
+  ACTIVITY_HEIGHT_MAX,
+  ACTIVITY_HEIGHT_MIN,
+  ALERTS_COLLAPSED_DEFAULT,
+  LIMITS_COLLAPSED_DEFAULT,
+  MD_PREVIEW_HEIGHT_DEFAULT,
+  MD_PREVIEW_HEIGHT_MAX,
+  MD_PREVIEW_HEIGHT_MIN,
+};
 
 export interface PersistedLayoutState {
   activityFeedHeight: number;
@@ -98,4 +113,57 @@ export function patchPersistedWebviewState(
     ...patch,
   };
   api.setState(next);
+}
+
+/**
+ * Normalizes a host `uiLayout` payload into a complete `WorkspaceUiLayoutState`,
+ * falling back to `fallback` (or shared defaults) when missing or malformed and
+ * ensuring `selectedProvider` matches the host's authoritative value.
+ */
+export function hydrateLayoutFromHostState(
+  uiLayout: unknown,
+  selectedProvider: ProviderId,
+  fallback?: PersistedLayoutState,
+): WorkspaceUiLayoutState {
+  const base = normalizeWorkspaceUiLayoutState(
+    fallback ? { ...fallback, selectedProvider } : { selectedProvider },
+  );
+  const normalized = normalizeWorkspaceUiLayoutState(uiLayout, base);
+  const resolvedProvider: ProviderId =
+    selectedProvider === 'gemini' || selectedProvider === 'claude'
+      ? selectedProvider
+      : normalized.selectedProvider;
+
+  return {
+    ...normalized,
+    selectedProvider: resolvedProvider,
+  };
+}
+
+/**
+ * Syncs all 6 workspace-scoped layout fields into the VS Code webview state
+ * warm cache while preserving any unrelated keys.
+ */
+export function syncPersistedLayoutCache(layout: WorkspaceUiLayoutState): void {
+  patchPersistedWebviewState({
+    activityFeedHeight: layout.activityFeedHeight,
+    mdPreviewHeight: layout.mdPreviewHeight,
+    limitsCollapsed: layout.limitsCollapsed,
+    activeChatCollapsed: layout.activeChatCollapsed,
+    alertsCollapsed: layout.alertsCollapsed,
+    selectedProvider: layout.selectedProvider,
+  });
+}
+
+/**
+ * Updates the local webview warm cache and emits `ui:updateLayout` to persist
+ * the committed layout patch in extension host `workspaceState`.
+ */
+export function persistLayoutPatch(
+  patch: Partial<WorkspaceUiLayoutState>,
+  postMessage: (message: WebviewToHostMessage) => void = (message) =>
+    getVsCodeApi().postMessage(message),
+): void {
+  patchPersistedWebviewState(patch as Record<string, unknown>);
+  postMessage({ type: 'ui:updateLayout', payload: patch });
 }

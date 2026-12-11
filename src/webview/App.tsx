@@ -20,8 +20,11 @@ import { MdPreviewCard } from './components/MdPreviewCard';
 import { SettingsView } from './components/SettingsView';
 import { useThemeMode } from './hooks/useThemeMode';
 import {
+  hydrateLayoutFromHostState,
   patchPersistedWebviewState,
+  persistLayoutPatch,
   readPersistedLayoutState,
+  syncPersistedLayoutCache,
 } from './utils/layoutPersistence';
 import { soundEngine } from './utils/soundEngine';
 import { getVsCodeApi, onHostMessage, postToHost } from './vscodeApi';
@@ -165,7 +168,7 @@ export function App() {
 
     const unsubscribe = onHostMessage((message) => {
       switch (message.type) {
-        case 'state:update':
+        case 'state:update': {
           setState({
             ...message.payload,
             workspaceName: message.payload.workspaceName ?? null,
@@ -173,11 +176,28 @@ export function App() {
             pinnedCascadeId: message.payload.pinnedCascadeId ?? null,
             subagents: message.payload.subagents ?? [],
           });
+          if (message.payload.uiLayout !== undefined) {
+            const hydrated = hydrateLayoutFromHostState(
+              message.payload.uiLayout,
+              message.payload.selectedProvider,
+            );
+            setActivityFeedHeight(hydrated.activityFeedHeight);
+            setMdPreviewHeight(hydrated.mdPreviewHeight);
+            setLimitsCollapsed(hydrated.limitsCollapsed);
+            setActiveChatCollapsed(hydrated.activeChatCollapsed);
+            setAlertsCollapsed(hydrated.alertsCollapsed);
+            syncPersistedLayoutCache(hydrated);
+          } else {
+            patchPersistedWebviewState({
+              selectedProvider: message.payload.selectedProvider,
+            });
+          }
           clearRefreshTimer();
           clearChatRefreshTimer();
           setIsRefreshing(false);
           setIsRefreshingChat(false);
           break;
+        }
         case 'ui:openSettings':
           setShowSettings(true);
           break;
@@ -203,14 +223,6 @@ export function App() {
     });
 
     postToHost({ type: 'webview:ready' });
-
-    const persistedProvider = readPersistedProvider();
-    if (persistedProvider !== null) {
-      postToHost({
-        type: 'provider:select',
-        payload: { provider: persistedProvider },
-      });
-    }
 
     return () => {
       clearRefreshTimer();
@@ -306,27 +318,27 @@ export function App() {
 
   const handleActivityHeightCommit = (height: number): void => {
     setActivityFeedHeight(height);
-    patchPersistedWebviewState({ activityFeedHeight: height });
+    persistLayoutPatch({ activityFeedHeight: height }, postToHost);
   };
 
   const handleMdPreviewHeightCommit = (height: number): void => {
     setMdPreviewHeight(height);
-    patchPersistedWebviewState({ mdPreviewHeight: height });
+    persistLayoutPatch({ mdPreviewHeight: height }, postToHost);
   };
 
   const handleToggleAlertsCollapse = (collapsed: boolean): void => {
     setAlertsCollapsed(collapsed);
-    patchPersistedWebviewState({ alertsCollapsed: collapsed });
+    persistLayoutPatch({ alertsCollapsed: collapsed }, postToHost);
   };
 
   const handleToggleLimitsCollapse = (collapsed: boolean): void => {
     setLimitsCollapsed(collapsed);
-    patchPersistedWebviewState({ limitsCollapsed: collapsed });
+    persistLayoutPatch({ limitsCollapsed: collapsed }, postToHost);
   };
 
   const handleToggleActiveChatCollapse = (collapsed: boolean): void => {
     setActiveChatCollapsed(collapsed);
-    patchPersistedWebviewState({ activeChatCollapsed: collapsed });
+    persistLayoutPatch({ activeChatCollapsed: collapsed }, postToHost);
   };
 
   const handleSelectPreviewFile = (): void => {

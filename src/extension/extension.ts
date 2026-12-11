@@ -11,7 +11,9 @@ import { StatusBarController } from './services/statusBarController';
 import { WorkspaceInfoResolver } from './services/workspaceInfoResolver';
 
 export function activate(context: vscode.ExtensionContext): void {
-  const settingsService = new SettingsService();
+  const settingsService = new SettingsService({
+    workspaceState: context.workspaceState,
+  });
   const initialSettings = settingsService.getSettings();
 
   const outputChannel = vscode.window.createOutputChannel('AIStatus for Antigravity');

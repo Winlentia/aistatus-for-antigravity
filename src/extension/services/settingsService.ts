@@ -14,6 +14,12 @@ import {
 } from '../../shared/protocol';
 
 export const CONFIG_SECTION = 'aiStatus';
+export const WORKSPACE_SETTINGS_STORAGE_KEY = 'aiStatus.workspaceSettings';
+
+export interface SettingsServiceOptions {
+  workspaceState?: vscode.Memento;
+  onDidChange?: (settings: ExtensionSettings) => void;
+}
 
 const MIN_POLLING_INTERVAL_SEC = 10;
 const MAX_POLLING_INTERVAL_SEC = 300;
@@ -518,20 +524,120 @@ function readRawFromConfig(
   return raw;
 }
 
+function readRawFromWorkspaceState(raw: unknown): Partial<ExtensionSettings> {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return {};
+  }
+
+  const record = raw as Record<string, unknown>;
+  const parsed: Partial<ExtensionSettings> = {};
+
+  const booleanKeys: ReadonlyArray<
+    | 'desktopNotifications'
+    | 'soundAlerts'
+    | 'soundVolumeBoost'
+    | 'nativeNotificationsOnlyWhenUnfocused'
+    | 'notifyOnTaskComplete'
+    | 'disableFinishAlertOnSubagents'
+    | 'idleDisturbMode'
+    | 'activityCurrentWorkspaceOnly'
+    | 'notifyOnLowQuota'
+    | keyof StatusBarVisibilitySettings
+  > = [
+    'desktopNotifications',
+    'soundAlerts',
+    'soundVolumeBoost',
+    'nativeNotificationsOnlyWhenUnfocused',
+    'notifyOnTaskComplete',
+    'disableFinishAlertOnSubagents',
+    'idleDisturbMode',
+    'activityCurrentWorkspaceOnly',
+    'notifyOnLowQuota',
+    ...STATUS_BAR_VISIBILITY_KEYS,
+  ];
+
+  for (const key of booleanKeys) {
+    if (typeof record[key] === 'boolean') {
+      parsed[key] = record[key] as boolean;
+    }
+  }
+
+  if (
+    typeof record.soundPreset === 'string' &&
+    (isSoundPreset(record.soundPreset) ||
+      record.soundPreset === 'pop-soft' ||
+      record.soundPreset === 'bell-crisp')
+  ) {
+    parsed.soundPreset = record.soundPreset as SoundPreset;
+  }
+
+  if (
+    typeof record.soundPresetInput === 'string' &&
+    (isSoundPreset(record.soundPresetInput) ||
+      record.soundPresetInput === 'pop-soft' ||
+      record.soundPresetInput === 'bell-crisp')
+  ) {
+    parsed.soundPresetInput = record.soundPresetInput as SoundPreset;
+  }
+
+  if (isNotificationChannel(record.notificationChannel)) {
+    parsed.notificationChannel = record.notificationChannel;
+  }
+
+  if (isThemeMode(record.themeMode)) {
+    parsed.themeMode = record.themeMode;
+  }
+
+  if (isFiniteNumber(record.soundVolumePct)) {
+    parsed.soundVolumePct = record.soundVolumePct;
+  }
+
+  if (isFiniteNumber(record.quotaCriticalThreshold)) {
+    parsed.quotaCriticalThreshold = record.quotaCriticalThreshold;
+  }
+
+  if (isFiniteNumber(record.pollingIntervalSec)) {
+    parsed.pollingIntervalSec = record.pollingIntervalSec;
+  }
+
+  if (isFiniteNumber(record.quotaWarningThreshold)) {
+    parsed.quotaWarningThreshold = record.quotaWarningThreshold;
+  }
+
+  if (isFiniteNumber(record.quotaWarningThresholdPct)) {
+    parsed.quotaWarningThresholdPct = record.quotaWarningThresholdPct;
+  }
+
+  return parsed;
+}
+
 /**
  * Manages two-way synchronization between VS Code configuration and normalized extension settings.
  */
 export class SettingsService implements vscode.Disposable {
   private settings: ExtensionSettings;
+  private configBaseline?: ExtensionSettings;
+  private readonly workspaceState?: vscode.Memento;
+  private workspaceOverrides: Partial<ExtensionSettings> = {};
+  private persistQueue: Promise<void> = Promise.resolve();
   private readonly listeners = new Set<(settings: ExtensionSettings) => void>();
   private readonly disposables: vscode.Disposable[] = [];
   private pendingUpdates = 0;
   private disposed = false;
 
-  public constructor(onDidChange?: (settings: ExtensionSettings) => void) {
+  public constructor(
+    optionsOrListener?:
+      | SettingsServiceOptions
+      | ((settings: ExtensionSettings) => void),
+  ) {
+    const options: SettingsServiceOptions =
+      typeof optionsOrListener === 'function'
+        ? { onDidChange: optionsOrListener }
+        : (optionsOrListener ?? {});
+    this.workspaceState = options.workspaceState;
     this.settings = this.readNormalizedFromConfig();
-    if (onDidChange) {
-      this.listeners.add(onDidChange);
+    if (options.onDidChange) {
+      this.listeners.add(options.onDidChange);
     }
 
     if (typeof vscode.workspace.onDidChangeConfiguration === 'function') {
@@ -586,6 +692,34 @@ export class SettingsService implements vscode.Disposable {
 
     this.settings = next;
 
+    if (this.workspaceState) {
+      if (changedKeys.length > 0) {
+        const nextOverrides: Partial<ExtensionSettings> = {
+          ...this.workspaceOverrides,
+        };
+        for (const key of changedKeys) {
+          (nextOverrides as Record<string, unknown>)[key] = next[key];
+        }
+        this.workspaceOverrides = nextOverrides;
+        const snapshot: Partial<ExtensionSettings> = { ...nextOverrides };
+
+        this.persistQueue = this.persistQueue.then(async () => {
+          try {
+            await this.workspaceState?.update(
+              WORKSPACE_SETTINGS_STORAGE_KEY,
+              snapshot,
+            );
+          } catch {
+            // Swallow storage errors safely so workspace updates never crash the host.
+          }
+        });
+        await this.persistQueue;
+        this.notifyListeners();
+      }
+
+      return { ...this.settings };
+    }
+
     if (changedKeys.length > 0) {
       const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
       this.pendingUpdates += 1;
@@ -617,6 +751,16 @@ export class SettingsService implements vscode.Disposable {
     previous?: ExtensionSettings,
   ): ExtensionSettings {
     const config = vscode.workspace.getConfiguration(CONFIG_SECTION);
+    if (this.workspaceState) {
+      const configBaseline = normalizeExtensionSettings(
+        readRawFromConfig(config, this.configBaseline ?? previous),
+      );
+      this.configBaseline = configBaseline;
+      this.workspaceOverrides = readRawFromWorkspaceState(
+        this.workspaceState.get<unknown>(WORKSPACE_SETTINGS_STORAGE_KEY),
+      );
+      return normalizeExtensionSettings(this.workspaceOverrides, configBaseline);
+    }
     const raw = readRawFromConfig(config, previous);
     return normalizeExtensionSettings(raw);
   }

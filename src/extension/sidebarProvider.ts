@@ -10,7 +10,10 @@ import {
   type ProviderId,
   type SoundPreset,
   type WindowMode,
+  type WorkspaceUiLayoutState,
+  createDefaultWorkspaceUiLayoutState,
   createInitialExtensionState,
+  normalizeWorkspaceUiLayoutState,
 } from '../shared/types';
 import {
   type HostToWebviewMessage,
@@ -21,6 +24,8 @@ import type { QuotaPollerUpdate } from './services/quotaPoller';
 import type { ActivityUpdate } from './services/activityListener';
 import { CONFIG_SECTION, SettingsService } from './services/settingsService';
 import { MdPreviewService } from './services/mdPreviewService';
+
+export const WORKSPACE_LAYOUT_STORAGE_KEY = 'aiStatus.workspaceLayoutState';
 
 export interface SidebarViewProviderOptions {
   settingsService?: SettingsService;
@@ -83,6 +88,8 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   private pendingOpenSettings = false;
   private readonly disposables: vscode.Disposable[] = [];
   private readonly floatingDisposables: vscode.Disposable[] = [];
+  private readonly workspaceState?: vscode.Memento;
+  private layoutPersistQueue: Promise<void> = Promise.resolve();
   private readonly settingsService: SettingsService;
   private readonly ownsSettingsService: boolean;
   private readonly mdPreviewService: MdPreviewService;
@@ -103,8 +110,11 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       optionsOrSettings instanceof SettingsService
         ? { settingsService: optionsOrSettings }
         : optionsOrSettings;
+    this.workspaceState = options.workspaceState;
     this.ownsSettingsService = options.settingsService === undefined;
-    this.settingsService = options.settingsService ?? new SettingsService();
+    this.settingsService =
+      options.settingsService ??
+      new SettingsService({ workspaceState: options.workspaceState });
     this.ownsMdPreviewService = options.mdPreviewService === undefined;
     this.mdPreviewService =
       options.mdPreviewService ??
@@ -121,8 +131,13 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     this.onRefreshChatRequested = options.onRefreshChatRequested;
     this.onSelectChatRequested = options.onSelectChatRequested;
     this.onDebugLog = options.onDebugLog;
+    const initialUiLayout = normalizeWorkspaceUiLayoutState(
+      this.workspaceState?.get<unknown>(WORKSPACE_LAYOUT_STORAGE_KEY),
+    );
     this.state = {
       ...createInitialExtensionState(this.settingsService.getSettings()),
+      selectedProvider: initialUiLayout.selectedProvider,
+      uiLayout: initialUiLayout,
       workspaceName: resolvePrimaryWorkspaceName(),
       mdPreview: this.mdPreviewService.getState(),
     };
@@ -502,6 +517,37 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     this.view = undefined;
   }
 
+  private areUiLayoutsEqual(
+    a: WorkspaceUiLayoutState,
+    b: WorkspaceUiLayoutState,
+  ): boolean {
+    return (
+      a.activityFeedHeight === b.activityFeedHeight &&
+      a.mdPreviewHeight === b.mdPreviewHeight &&
+      a.limitsCollapsed === b.limitsCollapsed &&
+      a.activeChatCollapsed === b.activeChatCollapsed &&
+      a.alertsCollapsed === b.alertsCollapsed &&
+      a.selectedProvider === b.selectedProvider
+    );
+  }
+
+  private persistUiLayout(layout: WorkspaceUiLayoutState): Promise<void> {
+    if (!this.workspaceState) {
+      return Promise.resolve();
+    }
+    const snapshot: WorkspaceUiLayoutState = { ...layout };
+    this.layoutPersistQueue = this.layoutPersistQueue.then(async () => {
+      try {
+        await this.workspaceState?.update(WORKSPACE_LAYOUT_STORAGE_KEY, snapshot);
+      } catch (err) {
+        this.onDebugLog?.(
+          `Failed to persist workspace UI layout: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
+    return this.layoutPersistQueue;
+  }
+
   private disposeFloatingDisposables(): void {
     while (this.floatingDisposables.length > 0) {
       this.floatingDisposables.pop()?.dispose();
@@ -587,15 +633,51 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
         await this.toggleFloatingAlwaysOnTop(raw.payload?.enabled);
         break;
       }
+      case 'ui:updateLayout': {
+        const prevLayout =
+          this.state.uiLayout ??
+          createDefaultWorkspaceUiLayoutState({
+            selectedProvider: this.state.selectedProvider,
+          });
+        const nextLayout = normalizeWorkspaceUiLayoutState(raw.payload, prevLayout);
+        const prevProvider = this.state.selectedProvider;
+        if (
+          !this.areUiLayoutsEqual(prevLayout, nextLayout) ||
+          prevProvider !== nextLayout.selectedProvider
+        ) {
+          this.state = {
+            ...this.state,
+            selectedProvider: nextLayout.selectedProvider,
+            uiLayout: nextLayout,
+          };
+          this.pushState();
+          if (nextLayout.selectedProvider !== prevProvider) {
+            this.onProviderChanged?.(nextLayout.selectedProvider);
+          }
+          await this.persistUiLayout(nextLayout);
+        }
+        break;
+      }
       case 'provider:select': {
         const prevProvider = this.state.selectedProvider;
+        const prevLayout =
+          this.state.uiLayout ??
+          createDefaultWorkspaceUiLayoutState({ selectedProvider: prevProvider });
+        const nextLayout = normalizeWorkspaceUiLayoutState(
+          { selectedProvider: raw.payload.provider },
+          prevLayout,
+        );
         this.state = {
           ...this.state,
-          selectedProvider: raw.payload.provider,
+          selectedProvider: nextLayout.selectedProvider,
+          uiLayout: nextLayout,
         };
         this.pushState();
-        if (raw.payload.provider !== prevProvider) {
-          this.onProviderChanged?.(raw.payload.provider);
+        if (nextLayout.selectedProvider !== prevProvider) {
+          this.onProviderChanged?.(nextLayout.selectedProvider);
+        }
+        if (!this.areUiLayoutsEqual(prevLayout, nextLayout)) {
+          await this.persistUiLayout(nextLayout);
         }
         break;
       }
