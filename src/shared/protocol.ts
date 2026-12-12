@@ -49,6 +49,7 @@ export type HostToWebviewMessage =
 export type WebviewToHostMessage =
   | { type: 'webview:ready' }
   | { type: 'action:refresh' }
+  | { type: 'action:hardReset' }
   | { type: 'action:openVscodeSettings' }
   | { type: 'window:popOut' }
   | { type: 'window:toggleAlwaysOnTop'; payload?: { enabled?: boolean } }
@@ -436,6 +437,7 @@ export function isWebviewToHostMessage(
   switch (value.type) {
     case 'webview:ready':
     case 'action:refresh':
+    case 'action:hardReset':
     case 'action:openVscodeSettings':
     case 'window:popOut':
     case 'mdPreview:selectFile':

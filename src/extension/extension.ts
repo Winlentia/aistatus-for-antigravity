@@ -1,11 +1,7 @@
 import * as vscode from 'vscode';
 import { SidebarViewProvider } from './sidebarProvider';
-import { ActivityListener } from './services/activityListener';
-import { AlertDispatcher } from './services/alertDispatcher';
-import { AntigravityClient } from './services/antigravityClient';
-import { ChatRouter } from './services/chatRouter';
 import { NativeNotificationService } from './services/nativeNotificationService';
-import { QuotaPoller } from './services/quotaPoller';
+import { ExtensionRuntimeCoordinator } from './services/runtimeCoordinator';
 import { SettingsService } from './services/settingsService';
 import { StatusBarController } from './services/statusBarController';
 import { WorkspaceInfoResolver } from './services/workspaceInfoResolver';
@@ -46,81 +42,21 @@ export function activate(context: vscode.ExtensionContext): void {
       sidebarProvider.setWorkspaceName(workspaceInfo?.folderName ?? null);
     },
   });
-  const antigravityClient = new AntigravityClient({
-    onDebugLog,
-    getWorkspaceUris,
-  });
   const nativeNotificationService = new NativeNotificationService();
-  const alertDispatcher = new AlertDispatcher({
-    getSettings: () => settingsService.getSettings(),
-    showInformationMessage: (msg, ...items) =>
-      vscode.window.showInformationMessage(msg, ...items),
-    showWarningMessage: (msg, ...items) =>
-      vscode.window.showWarningMessage(msg, ...items),
-    playSound: (preset, reason) => {
-      sidebarProvider.playAlertSound(preset, reason);
-    },
-    openPanel: () => {
-      void vscode.commands.executeCommand(`${SidebarViewProvider.viewType}.focus`);
-    },
-    showNativeNotification: (payload) => nativeNotificationService.notify(payload),
-    isWindowFocused: () => vscode.window.state.focused,
-  });
-
-  const activityListener = new ActivityListener({
-    client: antigravityClient,
-    currentWorkspaceOnly: initialSettings.activityCurrentWorkspaceOnly,
+  const runtimeCoordinator = new ExtensionRuntimeCoordinator({
+    settingsService,
+    sidebarProvider,
+    statusBarController,
+    workspaceInfoResolver,
+    nativeNotificationService,
     getWorkspaceUris,
-    onUpdate: (activityUpdate) => {
-      sidebarProvider.applyActivityUpdate(activityUpdate);
-      statusBarController.updateActivity(activityUpdate);
-    },
-    onTaskCompleted: (event) => {
-      alertDispatcher.handleTaskCompleted(event);
-    },
     onDebugLog,
   });
-  const quotaPoller = new QuotaPoller({
-    client: antigravityClient,
-    pollingIntervalSec: initialSettings.pollingIntervalSec,
-    onUpdate: (update) => {
-      sidebarProvider.applyPollerUpdate(update);
-      statusBarController.updateQuota(update);
-      activityListener.handlePollerUpdate(
-        update,
-        antigravityClient.getCachedConnection(),
-      );
-      alertDispatcher.handleQuotaUpdate(update);
-    },
-  });
 
-  const chatRouter = new ChatRouter({
-    getAllowedCascadeIds: () => activityListener.getWorkspaceMatchedCascadeIds(),
-    isActiveChatInWorkspace: () =>
-      activityListener.getState().activeChat?.matchesWorkspace === true,
-  });
-
-  sidebarProvider.setOnRefreshRequested(() =>
-    Promise.all([
-      quotaPoller.refresh(),
-      activityListener.forceRefresh({ clearPin: false }),
-    ]).then(() => undefined),
-  );
-  sidebarProvider.setOnPollingIntervalChanged((intervalSec) => {
-    quotaPoller.setPollingIntervalSec(intervalSec);
-  });
-  sidebarProvider.setOnOpenChatRequested((cascadeId) =>
-    chatRouter.openChat(cascadeId).then(() => undefined),
-  );
-  sidebarProvider.setOnRefreshChatRequested(() =>
-    activityListener.forceRefresh({ clearPin: true }),
-  );
-  sidebarProvider.setOnSelectChatRequested((cascadeId) =>
-    activityListener.selectChat(cascadeId),
-  );
   sidebarProvider.setOnProviderChanged((provider) => {
     statusBarController.setSelectedProvider(provider);
   });
+  sidebarProvider.setOnHardResetRequested(() => runtimeCoordinator.hardReset());
 
   const viewRegistration = vscode.window.registerWebviewViewProvider(
     SidebarViewProvider.viewType,
@@ -173,33 +109,44 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   );
 
+  const hardResetCommand = vscode.commands.registerCommand(
+    'aiStatus.hardReset',
+    async () => {
+      const choice = await vscode.window.showInformationMessage(
+        'AIStatus will perform a hard reset and reload its panel and listeners. Your AIStatus settings and Antigravity chats will not be lost — only the AIStatus extension will refresh.',
+        { modal: true },
+        'Confirm Hard Reset',
+      );
+      if (choice === 'Confirm Hard Reset') {
+        await runtimeCoordinator.hardReset();
+      }
+    },
+  );
+
   const workspaceFoldersSubscription = vscode.workspace.onDidChangeWorkspaceFolders(
     () => {
       sidebarProvider.updateWorkspaceFolders();
-      activityListener.handleWorkspaceFoldersChanged();
+      runtimeCoordinator.handleWorkspaceFoldersChanged();
       workspaceInfoResolver.handleWorkspaceFoldersChanged();
     },
   );
 
   const settingsSubscription = settingsService.onDidChange((settings) => {
     sidebarProvider.applySettings(settings);
-    activityListener.setCurrentWorkspaceOnly(settings.activityCurrentWorkspaceOnly);
-    quotaPoller.setPollingIntervalSec(settings.pollingIntervalSec);
+    runtimeCoordinator.applySettings(settings);
     statusBarController.applySettings(settings);
   });
 
   void sidebarProvider.initializeMdPreview();
   void workspaceInfoResolver.refresh();
-  quotaPoller.start();
+  runtimeCoordinator.start();
 
   context.subscriptions.push(
     outputChannel,
     settingsService,
     settingsSubscription,
     workspaceFoldersSubscription,
-    antigravityClient,
-    activityListener,
-    quotaPoller,
+    runtimeCoordinator,
     workspaceInfoResolver,
     statusBarController,
     sidebarProvider,
@@ -210,6 +157,7 @@ export function activate(context: vscode.ExtensionContext): void {
     selectPreviewFileCommand,
     pinPreviewFileCommand,
     openFloatingWindowCommand,
+    hardResetCommand,
   );
 }
 

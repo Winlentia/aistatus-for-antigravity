@@ -14,6 +14,7 @@ import {
 } from './components/ActivityThinksCard';
 import { AlertsSoundCard } from './components/AlertsSoundCard';
 import { DisconnectedState } from './components/DisconnectedState';
+import { HardResetDialog } from './components/HardResetDialog';
 import { HeaderBar } from './components/HeaderBar';
 import { LimitsCard } from './components/LimitsCard';
 import { MdPreviewCard } from './components/MdPreviewCard';
@@ -30,6 +31,7 @@ import { soundEngine } from './utils/soundEngine';
 import { getVsCodeApi, onHostMessage, postToHost } from './vscodeApi';
 
 const REFRESH_FEEDBACK_TIMEOUT_MS = 600;
+const HARD_RESET_FALLBACK_TIMEOUT_MS = 5000;
 
 function isPersistedStateRecord(
   value: unknown,
@@ -104,6 +106,8 @@ export function App() {
   });
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [isRefreshingChat, setIsRefreshingChat] = useState<boolean>(false);
+  const [showHardResetDialog, setShowHardResetDialog] = useState<boolean>(false);
+  const [isHardResetting, setIsHardResetting] = useState<boolean>(false);
   const [showSettings, setShowSettings] = useState<boolean>(false);
   const [audioBlocked, setAudioBlocked] = useState<boolean>(false);
   const [windowMode, setWindowMode] = useState<WindowMode>(() =>
@@ -129,6 +133,7 @@ export function App() {
   );
   const refreshTimerRef = useRef<number | null>(null);
   const chatRefreshTimerRef = useRef<number | null>(null);
+  const hardResetTimerRef = useRef<number | null>(null);
   const soundVolumeRef = useRef<number>(
     getEffectiveSoundVolumePct(state.settings),
   );
@@ -148,6 +153,13 @@ export function App() {
       if (chatRefreshTimerRef.current !== null) {
         window.clearTimeout(chatRefreshTimerRef.current);
         chatRefreshTimerRef.current = null;
+      }
+    };
+
+    const clearHardResetTimer = (): void => {
+      if (hardResetTimerRef.current !== null) {
+        window.clearTimeout(hardResetTimerRef.current);
+        hardResetTimerRef.current = null;
       }
     };
 
@@ -227,6 +239,7 @@ export function App() {
     return () => {
       clearRefreshTimer();
       clearChatRefreshTimer();
+      clearHardResetTimer();
       window.removeEventListener('pointerdown', handleUserGestureUnlock);
       window.removeEventListener('keydown', handleUserGestureUnlock);
       unsubscribe();
@@ -249,6 +262,33 @@ export function App() {
 
   const handleToggleSettings = (): void => {
     setShowSettings((prev) => !prev);
+  };
+
+  const handleOpenHardResetDialog = (): void => {
+    setShowHardResetDialog(true);
+  };
+
+  const handleCancelHardReset = (): void => {
+    if (!isHardResetting) {
+      setShowHardResetDialog(false);
+    }
+  };
+
+  const handleConfirmHardReset = (): void => {
+    if (isHardResetting) {
+      return;
+    }
+    if (hardResetTimerRef.current !== null) {
+      window.clearTimeout(hardResetTimerRef.current);
+    }
+    setIsHardResetting(true);
+    hardResetTimerRef.current = window.setTimeout(() => {
+      hardResetTimerRef.current = null;
+      setIsHardResetting(false);
+      setShowHardResetDialog(false);
+    }, HARD_RESET_FALLBACK_TIMEOUT_MS);
+
+    postToHost({ type: 'action:hardReset' });
   };
 
   const handlePopOut = (): void => {
@@ -434,8 +474,10 @@ export function App() {
         connectionStatus={state.connectionStatus}
         agentStatus={state.agentStatus}
         isRefreshing={isRefreshing}
+        isHardResetting={isHardResetting}
         windowMode={windowMode}
         alwaysOnTop={alwaysOnTop}
+        onHardReset={handleOpenHardResetDialog}
         onRefresh={handleRefresh}
         onPopOut={handlePopOut}
         onToggleAlwaysOnTop={handleToggleAlwaysOnTop}
@@ -539,6 +581,13 @@ export function App() {
           />
         </div>
       )}
+
+      <HardResetDialog
+        open={showHardResetDialog}
+        isResetting={isHardResetting}
+        onConfirm={handleConfirmHardReset}
+        onCancel={handleCancelHardReset}
+      />
     </div>
   );
 }

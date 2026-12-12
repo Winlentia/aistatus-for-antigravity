@@ -88,6 +88,11 @@
         "command": "aiStatus.openFloatingWindow",
         "title": "Open Floating Window",
         "category": "AIStatus for Antigravity"
+      },
+      {
+        "command": "aiStatus.hardReset",
+        "title": "Hard Reset",
+        "category": "AIStatus for Antigravity"
       }
     ],
     "menus": {

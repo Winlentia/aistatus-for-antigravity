@@ -325,6 +325,7 @@ describe('isWebviewToHostMessage', () => {
     const validMessages: unknown[] = [
       { type: 'webview:ready' },
       { type: 'action:refresh' },
+      { type: 'action:hardReset' },
       { type: 'action:openVscodeSettings' },
       { type: 'settings:update', payload: {} },
       {

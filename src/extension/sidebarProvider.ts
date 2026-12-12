@@ -32,6 +32,7 @@ export interface SidebarViewProviderOptions {
   workspaceState?: vscode.Memento;
   mdPreviewService?: MdPreviewService;
   onRefreshRequested?: () => Promise<void> | void;
+  onHardResetRequested?: () => Promise<void> | void;
   onPollingIntervalChanged?: (intervalSec: number) => void;
   onProviderChanged?: (provider: ProviderId) => void;
   onOpenChatRequested?: (cascadeId?: string) => Promise<void> | void;
@@ -86,6 +87,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   private floatingAlwaysOnTop = false;
   private state: ExtensionState;
   private pendingOpenSettings = false;
+  private htmlReloadEpoch = 0;
   private readonly disposables: vscode.Disposable[] = [];
   private readonly floatingDisposables: vscode.Disposable[] = [];
   private readonly workspaceState?: vscode.Memento;
@@ -96,6 +98,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
   private readonly ownsMdPreviewService: boolean;
   private readonly onDebugLog?: (message: string) => void;
   private onRefreshRequested?: () => Promise<void> | void;
+  private onHardResetRequested?: () => Promise<void> | void;
   private onPollingIntervalChanged?: (intervalSec: number) => void;
   private onProviderChanged?: (provider: ProviderId) => void;
   private onOpenChatRequested?: (cascadeId?: string) => Promise<void> | void;
@@ -125,6 +128,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
         },
       });
     this.onRefreshRequested = options.onRefreshRequested;
+    this.onHardResetRequested = options.onHardResetRequested;
     this.onPollingIntervalChanged = options.onPollingIntervalChanged;
     this.onProviderChanged = options.onProviderChanged;
     this.onOpenChatRequested = options.onOpenChatRequested;
@@ -147,6 +151,12 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     handler: (() => Promise<void> | void) | undefined,
   ): void {
     this.onRefreshRequested = handler;
+  }
+
+  public setOnHardResetRequested(
+    handler: (() => Promise<void> | void) | undefined,
+  ): void {
+    this.onHardResetRequested = handler;
   }
 
   public setOnPollingIntervalChanged(
@@ -485,6 +495,67 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     void vscode.commands.executeCommand('workbench.action.openSettings', CONFIG_SECTION);
   }
 
+  public async resetForHardReset(nextSettings: ExtensionSettings): Promise<void> {
+    await this.layoutPersistQueue;
+    const fallbackLayout =
+      this.state.uiLayout ??
+      createDefaultWorkspaceUiLayoutState({
+        selectedProvider: this.state.selectedProvider,
+      });
+    const storedLayout = this.workspaceState?.get<unknown>(
+      WORKSPACE_LAYOUT_STORAGE_KEY,
+    );
+    const preservedUiLayout = normalizeWorkspaceUiLayoutState(
+      storedLayout,
+      fallbackLayout,
+    );
+
+    try {
+      await this.mdPreviewService.initialize();
+    } catch (err) {
+      this.onDebugLog?.(
+        `MD preview re-initialization failed during hard reset: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
+
+    this.state = {
+      ...createInitialExtensionState(nextSettings),
+      connectionStatus: 'connecting',
+      connectionMessage: 'Resetting AIStatus...',
+      selectedProvider: preservedUiLayout.selectedProvider,
+      uiLayout: preservedUiLayout,
+      workspaceName: resolvePrimaryWorkspaceName() ?? this.state.workspaceName,
+      mdPreview: this.mdPreviewService.getState(),
+    };
+    this.pendingOpenSettings = false;
+    this.htmlReloadEpoch += 1;
+
+    this.syncMdPreviewUriResolver();
+
+    const localResourceRoots = this.getLocalResourceRoots();
+    if (this.view) {
+      this.view.webview.options = {
+        ...this.view.webview.options,
+        enableScripts: true,
+        localResourceRoots,
+      };
+      this.view.webview.html = this.getHtmlForWebview(this.view.webview, 'sidebar');
+    }
+    if (this.floatingPanel) {
+      this.floatingPanel.webview.options = {
+        ...this.floatingPanel.webview.options,
+        enableScripts: true,
+        localResourceRoots,
+      };
+      this.floatingPanel.webview.html = this.getHtmlForWebview(
+        this.floatingPanel.webview,
+        'floating',
+      );
+    }
+  }
+
   public syncConfiguration(): void {
     const prevPollingIntervalSec = this.state.settings.pollingIntervalSec;
     const nextSettings = this.settingsService.syncFromConfig();
@@ -619,6 +690,14 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       }
       case 'action:refresh': {
         this.refresh();
+        break;
+      }
+      case 'action:hardReset': {
+        void Promise.resolve(this.onHardResetRequested?.()).catch((err) => {
+          this.onDebugLog?.(
+            `Hard reset failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        });
         break;
       }
       case 'action:openVscodeSettings': {
@@ -764,6 +843,9 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
       `font-src ${webview.cspSource}`,
     ].join('; ');
 
+    const resetEpochAttr =
+      this.htmlReloadEpoch > 0 ? ` data-reset-epoch="${this.htmlReloadEpoch}"` : '';
+
     return `<!doctype html>
 <html lang="en">
   <head>
@@ -773,7 +855,7 @@ export class SidebarViewProvider implements vscode.WebviewViewProvider, vscode.D
     <title>AIStatus</title>${styleTag}
   </head>
   <body>
-    <div id="root" data-window-mode="${windowMode}"></div>
+    <div id="root" data-window-mode="${windowMode}"${resetEpochAttr}></div>
     <script type="module" nonce="${nonce}" src="${scriptUri.toString()}"></script>
   </body>
 </html>`;

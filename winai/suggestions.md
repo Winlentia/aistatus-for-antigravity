@@ -2154,3 +2154,43 @@ None found.
   - **Edge Case:** (a) Calling `settingsService.updateSettings(patch)` after `settingsService.dispose()` still mutates state and writes to `workspaceState` / global config. (b) Clicking the already-active provider tab (`provider:select` with unchanged provider) unconditionally calls `this.pushState()`.
   - **Impact:** Post-disposal writes from late async callers and unnecessary `state:update` broadcasts on redundant tab clicks.
   - **Suggested Handling:** Return `{ ...this.settings }` early when `this.disposed` is `true` in `SettingsService.updateSettings()`, and only call `this.pushState()` in `provider:select` when `selectedProvider` or `uiLayout` actually changed.
+
+
+---
+
+## Review: `Phase 01: Extension Hard Reset (Runtime Restart, Confirmation Dialog & Webview Reload)` (2026-12-12)
+
+- **Reviewed Files:** `src/shared/protocol.ts`, `src/extension/services/runtimeCoordinator.ts`, `src/extension/sidebarProvider.ts`, `src/extension/extension.ts`, `package.json`, `src/webview/components/HardResetDialog.tsx`, `src/webview/components/HeaderBar.tsx`, `src/webview/App.tsx`, `tests/hardResetHost.test.ts`, `tests/hardResetUi.test.ts`, `tests/protocol.test.ts`, `tests/rebrandManifest.test.ts`
+
+### Security Checker Findings (`security-checker`)
+
+None found.
+
+### Bug Hunter Findings (`bughunter`)
+
+- [ ] **[Low]** Stale Button Hover State Persists Across `HardResetDialog` Close/Reopen (`src/webview/components/HardResetDialog.tsx:L20-L21,L40-L42,L186-L235`, `src/webview/App.tsx:L585-L590`)
+  - **Issue:** `App.tsx` keeps `<HardResetDialog open={showHardResetDialog} ... />` mounted while `HardResetDialog` returns `null` when `!open`. Closing the dialog while hovering `Cancel` or `Confirm` unmounts the `<button>` elements without firing `onMouseLeave`, leaving `isCancelHovered` or `isConfirmHovered` stuck as `true`.
+  - **Trigger / Repro:** Open Hard Reset dialog, hover `Cancel` and click it (or press `Escape` while hovering either button), then reopen the dialog with the pointer elsewhere; the button renders pre-highlighted in its hover background until hovered and exited again.
+  - **Suggested Fix:** Reset `isCancelHovered` and `isConfirmHovered` to `false` in a `useEffect` whenever `!open || isResetting`, or conditionally mount `{showHardResetDialog && <HardResetDialog ... />}` in `App.tsx`.
+
+### Edge Case Finder Findings (`edgecasefinder`)
+
+- [ ] **[High]** Uncaught Webview Disposal Error During `resetForHardReset()` Aborts Runtime Recovery After `disposeActiveBundle()` (`src/extension/services/runtimeCoordinator.ts:L185-L219`, `src/extension/sidebarProvider.ts:L538-L556`)
+  - **Edge Case:** `ExtensionRuntimeCoordinator.performHardReset()` disposes the active runtime bundle (`activeBundle = null`) before awaiting `sidebarProvider.resetForHardReset(freshSettings)`. Inside `resetForHardReset()`, assigning `this.view.webview.html` and `this.floatingPanel.webview.html` is unguarded; if either webview is already disposed or mid-disposal before `onDidDispose` fires, VS Code throws `Webview is disposed`.
+  - **Impact:** If `this.view` throws, `this.floatingPanel` is skipped, and `performHardReset()` aborts before `createBundleForGeneration()` and `bundle.quotaPoller.start()`, leaving `activeBundle === null` and the extension stuck in `"Resetting AIStatus..."` until another reset.
+  - **Suggested Handling:** Wrap each individual webview reload (`this.view` and `this.floatingPanel`) in `try/catch` inside `SidebarViewProvider.resetForHardReset()` (logging via `onDebugLog`), and wrap `await this.options.sidebarProvider.resetForHardReset(freshSettings)` in `try/catch` inside `ExtensionRuntimeCoordinator.performHardReset()` so a UI reload error never prevents recreating and starting the new runtime bundle.
+
+- [ ] **[Medium]** Modal `HardResetDialog` Lacks Initial Focus Placement, Focus Return, and `Tab`/`Shift+Tab` Focus Trapping (`src/webview/components/HardResetDialog.tsx:L23-L69`)
+  - **Edge Case:** `HardResetDialog` declares `role="alertdialog"` and `aria-modal="true"`, but only listens for `Escape` and never moves focus into the dialog, traps `Tab`/`Shift+Tab` between `Cancel` and `Confirm`, or restores focus to the trigger button on close.
+  - **Impact:** Keyboard users activating Hard Reset retain focus on the header button behind the backdrop and can `Tab` into background controls even while the modal is open or `isResetting === true`.
+  - **Suggested Handling:** Move focus to the `Cancel` button (or dialog container with `tabIndex={-1}`) on open, trap `Tab`/`Shift+Tab` within the dialog buttons (or mark the underlying container `inert` while open), and restore focus to the previously focused element on close.
+
+- [ ] **[Low]** Vertical Clipping of `HardResetDialog` in Short Floating Windows or Zoomed Viewports (`src/webview/components/HardResetDialog.tsx:L45-L82`)
+  - **Edge Case:** The fixed flex backdrop (`alignItems: 'center'`) and dialog card lack `overflowY: 'auto'` and `maxHeight: '100%'`. On short floating windows (`< ~260px` height) or elevated VS Code zoom levels, the dialog can exceed viewport height.
+  - **Impact:** Top title and bottom `Cancel`/`Confirm` buttons can clip outside the viewport with no scroll access.
+  - **Suggested Handling:** Add `overflowY: 'auto'` on the backdrop and `maxHeight: '100%'; overflowY: 'auto'; margin: 'auto'` on the dialog card.
+
+- [ ] **[Low]** Narrow Async Race Window During `resetForHardReset()` Can Revert Concurrent Settings or UI Layout Updates (`src/extension/services/runtimeCoordinator.ts:L156-L166,L187,L200,L216`, `src/extension/sidebarProvider.ts:L498-L531`)
+  - **Edge Case:** `performHardReset()` snapshots `freshSettings` before awaiting `resetForHardReset()`, and `resetForHardReset()` reads `storedLayout` before awaiting `mdPreviewService.initialize()`. Changes arriving during that async window are skipped by `applySettings()` (`!this.activeBundle`) and overwritten by the pre-await snapshot.
+  - **Impact:** A setting or layout/provider toggle performed during the brief async reset window can be reverted.
+  - **Suggested Handling:** Re-read `storedLayout` and `settingsService.getSettings()` after awaiting `layoutPersistQueue` and `mdPreviewService.initialize()` before applying state and constructing the new runtime bundle.

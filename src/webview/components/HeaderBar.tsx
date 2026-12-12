@@ -1,4 +1,4 @@
-import { ArrowUpRight, Pin, PinOff, RefreshCw, Settings } from 'lucide-react';
+import { ArrowUpRight, Pin, PinOff, RefreshCw, RotateCcw, Settings } from 'lucide-react';
 import type {
   AgentActivityStatus,
   ConnectionStatus,
@@ -11,8 +11,10 @@ export interface HeaderBarProps {
   connectionStatus: ConnectionStatus;
   agentStatus: AgentActivityStatus;
   isRefreshing?: boolean;
+  isHardResetting?: boolean;
   windowMode?: WindowMode;
   alwaysOnTop?: boolean;
+  onHardReset?: () => void;
   onRefresh: () => void;
   onPopOut?: () => void;
   onToggleAlwaysOnTop?: () => void;
@@ -49,8 +51,10 @@ export function HeaderBar({
   connectionStatus,
   agentStatus,
   isRefreshing = false,
+  isHardResetting = false,
   windowMode = 'sidebar',
   alwaysOnTop = false,
+  onHardReset,
   onRefresh,
   onPopOut,
   onToggleAlwaysOnTop,
@@ -172,6 +176,15 @@ export function HeaderBar({
         }}
       >
         <StatusPill variant={pillVariant} />
+        {onHardReset ? (
+          <IconButton
+            icon={<RotateCcw size={14} />}
+            label="Hard reset AIStatus"
+            onClick={onHardReset}
+            disabled={isHardResetting}
+            spinning={isHardResetting}
+          />
+        ) : null}
         <IconButton
           icon={<RefreshCw size={14} />}
           label="Refresh telemetry"
